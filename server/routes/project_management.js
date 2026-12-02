@@ -1772,13 +1772,14 @@ router.post('/:projectId/invoices', async (req, res) => {
         status, date, approval_date, notes, items_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
-      projectId, client_id ? Number(client_id) : null, autoNo, invoice_type, period_from, period_to,
+      projectId, client_id ? Number(client_id) : null, autoNo, invoice_type, period_from || null, period_to || null,
       Number(cumulative_work_done) || gross, Number(previous_bills_amount) || 0, gross,
       Number(advance_pct) || 0, Number(advance_deduction) || 0,
       Number(retention_pct) || 0, Number(retention_deduction) || 0,
       Number(tax_wht_pct) || 0, Number(tax_wht_amount) || 0,
       Number(other_deductions) || 0, calculatedNet,
-      status, date || new Date().toISOString().split('T')[0], approval_date, notes, itemsJson
+      // node:sqlite cannot bind undefined: optional fields the form leaves out are stored as NULL
+      status, date || new Date().toISOString().split('T')[0], approval_date || null, notes ?? null, itemsJson
     ]);
 
     // إذا تم تزويد بنود، نقوم بتحديث الكميات المنفذة في جدول الكميات BOQ لمزامنة الإنجاز
@@ -1812,7 +1813,7 @@ router.post('/:projectId/invoices', async (req, res) => {
     `, [
       autoNo, `${invoice_type} (${autoNo})`, projectId, effectiveContractId, effectiveClientId,
       calculatedNet, gross, Number(advance_deduction) || 0, Number(retention_deduction) || 0, deductions,
-      calculatedNet, calculatedNet, status, date || new Date().toISOString().split('T')[0], notes
+      calculatedNet, calculatedNet, status, date || new Date().toISOString().split('T')[0], notes ?? null
     ]);
 
     // التأثير التلقائي اللحظي في حساب ورصيد العميل
