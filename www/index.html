@@ -13,9 +13,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="رواسي عدن">
   <meta name="format-detection" content="telephone=no">
-  <link rel="manifest" href="manifest.json?v=1.0.0.20261025-djqd">
-  <link rel="stylesheet" href="css/style.css?v=1.0.0.20261025-djqd">
-  <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261025-djqd">
+  <link rel="manifest" href="manifest.json?v=1.0.0.20261202-u77p">
+  <link rel="stylesheet" href="css/style.css?v=1.0.0.20261202-u77p">
+  <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261202-u77p">
   <link rel="icon" type="image/svg+xml" href="images/icon.svg">
   <link rel="apple-touch-icon" href="images/icon.svg">
 </head>
@@ -68,6 +68,7 @@
       </div>
 
       <div id="loginErrorMsg" class="login-error-box"></div>
+      <div id="loginSuccessMsg" role="status" style="display: none; margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; font-size: 0.86rem; line-height: 1.6; background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.45); color: var(--color-success, #34d399);"></div>
 
       <!-- صندوق مؤشر الحظر ومحدد المحاولات المرئي (Rate Limiting Box) -->
       <div id="loginRateLimitBox" class="login-ratelimit-box" style="display: none; background: rgba(239, 68, 68, 0.15); border: 1.5px solid var(--accent-red); padding: 14px; border-radius: var(--radius-md); margin-bottom: 16px; text-align: center;">
@@ -122,6 +123,10 @@
           <svg class="icon" width="18" height="18"><use href="#icon-logout"></use></svg>
         </button>
 
+        <div style="text-align: center; margin: 4px 0 2px;">
+          <button type="button" id="btnForgotPassword" onclick="Auth.openForgotPassword()" style="background: none; border: none; color: var(--text-gold, #d4af37); font-size: 0.88rem; font-weight: 700; cursor: pointer; text-decoration: underline; padding: 4px 8px;">نسيت كلمة المرور؟</button>
+        </div>
+
         <button type="button" id="btnLoginShutdown" class="login-btn-shutdown" onclick="Auth.confirmShutdownApp()">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42C17.99 7.86 19 9.81 19 12c0 3.87-3.13 7-7 7s-7-3.13-7-7c0-2.19 1.01-4.14 2.58-5.42L6.17 5.17C4.23 6.82 3 9.26 3 12c0 4.97 4.03 9 9 9s9-4.03 9-9c0-2.74-1.23-5.18-3.17-6.83z"/></svg>
           <span>إغلاق البرنامج وإنهاء العمل</span>
@@ -164,6 +169,77 @@
           <button type="submit" id="btnSubmit2FA" class="btn btn-primary" style="flex: 2; padding: 12px; background: linear-gradient(135deg, var(--gold-primary), #997825); font-weight: bold;">
             ✓ تأكيد ودخول
           </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================== نسيت كلمة المرور: طلب إعادة التعيين ================== -->
+  <div id="forgotPasswordModal" class="login-screen-overlay" role="dialog" aria-modal="true" aria-labelledby="forgotPasswordTitle" style="display: none; z-index: 200011; background: rgba(5, 10, 20, 0.94); backdrop-filter: blur(10px);">
+    <div class="login-card" style="max-width: 460px; text-align: right; border: 1.5px solid var(--gold-primary); box-shadow: 0 20px 60px rgba(0,0,0,0.85);">
+      <h3 id="forgotPasswordTitle" style="color: var(--text-gold); margin-bottom: 6px; font-weight: 800; font-size: 1.2rem; text-align: center;">استعادة الوصول إلى الحساب</h3>
+      <p style="font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 16px; line-height: 1.6;">
+        أدخل اسم المستخدم. سيصل طلبك إلى مدير النظام، وبعد التحقق من هويتك يسلّمك رمز إعادة تعيين لمرة واحدة.
+      </p>
+      <div id="forgotPasswordErrorMsg" class="login-error-box" style="display: none; margin-bottom: 14px;"></div>
+      <div id="forgotPasswordResult" style="display: none; margin-bottom: 14px; font-size: 0.88rem; line-height: 1.7; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.35); border-radius: 8px; padding: 12px 14px; color: var(--text-primary);">
+        <div id="forgotPasswordResultText"></div>
+        <div style="margin-top: 8px;">رقم المرجع: <strong id="forgotPasswordRef" style="font-family: monospace; font-size: 1.1rem; letter-spacing: 2px; color: var(--text-gold);" dir="ltr"></strong></div>
+      </div>
+      <form id="forgotPasswordForm" class="login-form" onsubmit="Auth.submitForgotPassword(event)">
+        <div class="form-group">
+          <label for="forgotUsername">اسم المستخدم</label>
+          <input type="text" id="forgotUsername" class="login-input" maxlength="80" required autocomplete="username" placeholder="أدخل اسم المستخدم">
+        </div>
+        <div class="form-group">
+          <label for="forgotNote">ملاحظة للمدير (اختياري)</label>
+          <input type="text" id="forgotNote" class="login-input" maxlength="200" placeholder="مثال: رقم هاتفك أو القسم">
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+          <button type="button" class="btn btn-secondary" onclick="Auth.closeForgotPassword()" style="flex: 1; padding: 12px;">إلغاء</button>
+          <button type="submit" id="btnSubmitForgot" class="btn btn-primary" style="flex: 2; padding: 12px; background: linear-gradient(135deg, var(--gold-primary), #997825); font-weight: bold;">إرسال الطلب</button>
+        </div>
+        <button type="button" onclick="Auth.openResetWithCode()" style="margin-top: 12px; width: 100%; background: none; border: 1px dashed var(--gold-primary); color: var(--text-gold); border-radius: 8px; padding: 10px; cursor: pointer; font-weight: 700;">لديّ رمز إعادة تعيين</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================== نسيت كلمة المرور: تعيين كلمة مرور جديدة بالرمز ================== -->
+  <div id="resetWithCodeModal" class="login-screen-overlay" role="dialog" aria-modal="true" aria-labelledby="resetWithCodeTitle" style="display: none; z-index: 200012; background: rgba(5, 10, 20, 0.94); backdrop-filter: blur(10px);">
+    <div class="login-card" style="max-width: 460px; text-align: right; border: 1.5px solid var(--gold-primary); box-shadow: 0 20px 60px rgba(0,0,0,0.85); max-height: 94vh; overflow-y: auto;">
+      <h3 id="resetWithCodeTitle" style="color: var(--text-gold); margin-bottom: 14px; font-weight: 800; font-size: 1.2rem; text-align: center;">تعيين كلمة مرور جديدة</h3>
+      <div id="resetWithCodeErrorMsg" class="login-error-box" style="display: none; margin-bottom: 14px;"></div>
+      <form id="resetWithCodeForm" class="login-form" onsubmit="Auth.submitResetWithCode(event)">
+        <div class="form-group">
+          <label for="resetUsername">اسم المستخدم</label>
+          <input type="text" id="resetUsername" class="login-input" maxlength="80" required autocomplete="username">
+        </div>
+        <div class="form-group">
+          <label for="resetCode">رمز إعادة التعيين</label>
+          <input type="text" id="resetCode" class="login-input" maxlength="16" required autocomplete="one-time-code" dir="ltr" placeholder="XXXXX-XXXXX" style="text-align: center; font-family: monospace; letter-spacing: 2px; text-transform: uppercase;">
+        </div>
+        <div class="form-group">
+          <label for="resetCurrentPin">رمز الأمان الحالي (PIN)</label>
+          <input type="password" id="resetCurrentPin" class="login-input" maxlength="6" inputmode="numeric" autocomplete="off" dir="ltr" style="text-align: center; letter-spacing: 6px;" oninput="Auth.normalize2FaInput(this)">
+          <small style="color: var(--text-muted); font-size: 0.75rem;">إن كان حسابك مفعّلاً له التحقق بخطوتين.</small>
+        </div>
+        <div class="form-group" id="resetNewPinGroup" style="display: none;">
+          <label for="resetNewPin">رمز PIN جديد (6 أرقام)</label>
+          <input type="password" id="resetNewPin" class="login-input" maxlength="6" inputmode="numeric" autocomplete="off" dir="ltr" style="text-align: center; letter-spacing: 6px;" oninput="Auth.normalize2FaInput(this)">
+          <small style="color: var(--text-muted); font-size: 0.75rem;">طلب المدير تعيين رمز أمان جديد لحسابك.</small>
+        </div>
+        <div class="form-group">
+          <label for="resetNewPassword">كلمة المرور الجديدة</label>
+          <input type="password" id="resetNewPassword" class="login-input" minlength="8" maxlength="128" required autocomplete="new-password">
+        </div>
+        <div class="form-group">
+          <label for="resetNewPasswordConfirm">تأكيد كلمة المرور</label>
+          <input type="password" id="resetNewPasswordConfirm" class="login-input" minlength="8" maxlength="128" required autocomplete="new-password">
+          <small style="color: var(--text-muted); font-size: 0.75rem;">8 خانات على الأقل، ولا تطابق اسم المستخدم أو كلمة المرور السابقة.</small>
+        </div>
+        <div style="display: flex; gap: 10px;">
+          <button type="button" class="btn btn-secondary" onclick="Auth.closeResetWithCode()" style="flex: 1; padding: 12px;">إلغاء</button>
+          <button type="submit" id="btnSubmitResetWithCode" class="btn btn-primary" style="flex: 2; padding: 12px; background: linear-gradient(135deg, var(--gold-primary), #997825); font-weight: bold;">تغيير كلمة المرور</button>
         </div>
       </form>
     </div>
@@ -1309,6 +1385,9 @@
                 <button class="btn btn-secondary btn-sm" onclick="ProjectHub.exportBoqToExcel()" title="تصدير جدول الكميات إلى ملف Excel رسمي">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
                   <span>📤 تصدير Excel</span>
+                </button>
+                <button class="btn btn-secondary btn-sm" onclick="ProjectHub.openTenderBoqModal()" title="طباعة كراسة جدول الكميات للعطاء والتسعير (A4 / PDF)">
+                  <span>📋 كراسة تسعير / عطاء</span>
                 </button>
                 <button class="btn btn-primary btn-sm" onclick="ProjectHub.openNewBoqModal()">
                   <span>+ إضافة بند جديد</span>
@@ -3985,7 +4064,29 @@
                 <button type="button" class="btn btn-sm btn-soft-danger" onclick="Auth.logout()" title="تسجيل الخروج مع أخذ نسخة احتياطية فورية لقاعدة البيانات">
                   🚪 تسجيل خروج (نسخ احتياطي)
                 </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="btnManageOrgUnits" onclick="Settings.openOrgUnitsManager()" style="display: none;" title="إضافة وتعديل وحذف الفروع والأقسام (المدير العام فقط)">🏢 الفروع والأقسام</button>
                 <button class="btn btn-primary btn-sm" onclick="Settings.openNewUserModal()">+ إضافة مستخدم جديد</button>
+              </div>
+            </div>
+            <!-- طلبات «نسيت كلمة المرور» من شاشة الدخول -->
+            <div id="staffResetRequestsPanel" style="display: none; margin-bottom: 16px; background: rgba(245, 158, 11, 0.07); border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 10px; padding: 12px 14px;">
+              <h4 style="margin: 0 0 6px; color: var(--color-warning, #fbbf24); font-size: 0.98rem;">🔑 طلبات إعادة تعيين كلمة المرور <span id="staffResetRequestsCount" class="badge" style="background: rgba(245,158,11,0.25); color: var(--color-warning, #fbbf24);">0</span></h4>
+              <p style="margin: 0 0 10px; font-size: 0.8rem; color: var(--text-muted);">تأكد من هوية الموظف بالهاتف أو حضورياً، وطابِق رقم المرجع الذي يقرؤه لك قبل الاعتماد.</p>
+              <div class="table-responsive">
+                <table class="custom-table">
+                  <thead>
+                    <tr>
+                      <th>المرجع</th>
+                      <th>المستخدم</th>
+                      <th>وقت الطلب</th>
+                      <th>IP / الجهاز</th>
+                      <th>الملاحظة</th>
+                      <th>الحالة</th>
+                      <th>الإجراءات</th>
+                    </tr>
+                  </thead>
+                  <tbody id="staffResetRequestsBody"></tbody>
+                </table>
               </div>
             </div>
             <div class="table-responsive">
@@ -7241,47 +7342,78 @@
           </div>
         </div>
 
-        <!-- نطاق الصلاحيات الجغرافي والإداري (المشروع، الفرع، القسم) -->
+        <!-- نطاق الوصول: كل المؤسسة أو منح محددة (فروع / أقسام / مشاريع / السجلات العامة) -->
         <div class="user-scope-card" style="background: linear-gradient(135deg, rgba(56, 189, 248, 0.06), rgba(15, 23, 42, 0.75)); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: var(--radius-sm); padding: 12px 16px; margin: 12px 0 16px 0;">
           <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 10px;">
             <span style="font-size: 1.25rem;">🌐</span>
             <div>
-              <h4 style="margin: 0; font-size: 0.92rem; color: var(--color-info, #38bdf8); font-weight: 700;">نطاق الصلاحيات الجغرافي والإداري (Branch / Dept / Projects Scope)</h4>
+              <h4 style="margin: 0; font-size: 0.92rem; color: var(--color-info, #38bdf8); font-weight: 700;">نطاق الوصول (الفروع / الأقسام / المشاريع)</h4>
               <div style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 2px;">
-                تحديد الفرع، القسم، والمشاريع المصرح للمستخدم بالوصول إليها. منع الوصول افتراضياً Deny by Default لأي مشروع خارج النطاق.
+                يحدد المشاريع التي يرى المستخدم بياناتها. الصلاحيات تحدد ماذا يفعل، والنطاق يحدد أين.
               </div>
             </div>
           </div>
 
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 10px;">
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 4px;">
             <div class="form-group" style="margin-bottom: 0;">
-              <label style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #cbd5e1);">🏢 الفرع الجغرافي المصرح به:</label>
-              <select id="userBranchVal" class="form-control" style="font-size: 0.82rem; height: 36px;">
-                <option value="">كافة الفروع (غير مقيد)</option>
-              </select>
-            </div>
-            <div class="form-group" style="margin-bottom: 0;">
-              <label style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #cbd5e1);">📑 القسم الإداري:</label>
-              <select id="userDepartmentVal" class="form-control" style="font-size: 0.82rem; height: 36px;">
-                <option value="">كافة الأقسام (غير مقيد)</option>
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <label style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #cbd5e1); margin-bottom: 0;">🏗️ نطاق المشاريع المعتمدة (Project Scope):</label>
-              <label style="display: flex; align-items: center; gap: 4px; font-size: 0.74rem; cursor: pointer; color: var(--text-gold);">
-                <input type="checkbox" id="userAllProjectsScopeChk" checked onchange="Settings.onAllProjectsScopeToggle(this.checked)" style="accent-color: var(--gold-primary);">
-                <span>الوصول لكافة المشاريع الحالية والمستقبلية (*)</span>
+              <label for="userBranchVal" style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #cbd5e1); display: flex; justify-content: space-between; gap: 8px;">
+                <span>🏢 الفرع الأساسي</span>
+                <button type="button" id="userBranchManageLink" onclick="Settings.openOrgUnitsManager()" style="display: none; background: none; border: none; color: var(--color-info, #38bdf8); font-size: 0.72rem; cursor: pointer; text-decoration: underline; padding: 0;">إدارة الفروع والأقسام</button>
               </label>
+              <select id="userBranchVal" class="form-control" style="font-size: 0.82rem; height: 36px;">
+                <option value="">— غير محدد —</option>
+              </select>
             </div>
-            <div id="userProjectsScopeContainer" style="display: none; max-height: 120px; overflow-y: auto; background: var(--bg-sunken, rgba(0,0,0,0.3)); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--radius-sm); padding: 8px 12px;">
-              <div id="userProjectsCheckList" style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px;">
-                <!-- تُعبأ المشاريع برمجياً بواسطة JS -->
-              </div>
+            <div class="form-group" style="margin-bottom: 0;">
+              <label for="userDepartmentVal" style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #cbd5e1);">📑 القسم الأساسي</label>
+              <select id="userDepartmentVal" class="form-control" style="font-size: 0.82rem; height: 36px;">
+                <option value="">— غير محدد —</option>
+              </select>
             </div>
           </div>
+          <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 12px;">الفرع والقسم الأساسيان للتعريف والتقارير فقط، ولا يحددان ما يراه المستخدم.</div>
+
+          <div role="radiogroup" aria-label="نوع النطاق" style="display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; font-size: 0.82rem;">
+            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="radio" name="userScopeMode" id="userScopeModeAll" value="all" checked onchange="Settings.onScopeModeChange()" style="accent-color: #38bdf8;">
+              <span><strong>كل المؤسسة</strong> — كل الفروع والأقسام والمشاريع</span>
+            </label>
+            <label style="display: flex; align-items: center; gap: 6px; cursor: pointer;">
+              <input type="radio" name="userScopeMode" id="userScopeModeLimited" value="limited" onchange="Settings.onScopeModeChange()" style="accent-color: #38bdf8;">
+              <span><strong>نطاق محدد</strong></span>
+            </label>
+          </div>
+
+          <div id="userScopeLimitedBox" style="display: none;">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 10px;">
+              <div>
+                <div style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #cbd5e1); margin-bottom: 4px;">الفروع المسموحة</div>
+                <div id="userScopeBranchesList" style="max-height: 120px; overflow-y: auto; background: var(--bg-sunken, rgba(0,0,0,0.3)); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--radius-sm); padding: 6px 10px; display: grid; gap: 4px;"></div>
+                <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">يشمل كل مشاريع الفرع الحالية والمستقبلية.</div>
+              </div>
+              <div>
+                <div style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #cbd5e1); margin-bottom: 4px;">الأقسام المسموحة</div>
+                <div id="userScopeDeptsList" style="max-height: 120px; overflow-y: auto; background: var(--bg-sunken, rgba(0,0,0,0.3)); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--radius-sm); padding: 6px 10px; display: grid; gap: 4px;"></div>
+                <div style="font-size: 0.7rem; color: var(--text-muted); margin-top: 2px;">يشمل كل مشاريع القسم في أي فرع.</div>
+              </div>
+            </div>
+
+            <div style="margin-bottom: 10px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 4px; flex-wrap: wrap;">
+                <span style="font-size: 0.78rem; font-weight: 600; color: var(--text-secondary, #cbd5e1);">مشاريع إضافية محددة</span>
+                <input type="search" id="userScopeProjectSearch" class="form-control" placeholder="بحث عن مشروع..." oninput="Settings.filterScopeProjects(this.value)" style="font-size: 0.78rem; height: 32px; max-width: 220px;">
+              </div>
+              <div id="userProjectsCheckList" style="max-height: 140px; overflow-y: auto; background: var(--bg-sunken, rgba(0,0,0,0.3)); border: 1px solid rgba(255,255,255,0.08); border-radius: var(--radius-sm); padding: 8px 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 6px;"></div>
+            </div>
+
+            <label style="display: flex; align-items: center; gap: 6px; font-size: 0.8rem; cursor: pointer; margin-bottom: 10px;">
+              <input type="checkbox" id="userScopeGeneralChk" onchange="Settings.updateScopePreview()" style="accent-color: #38bdf8;">
+              <span>السجلات العامة غير المرتبطة بمشروع (مصروفات وسندات وفواتير عامة)</span>
+            </label>
+          </div>
+
+          <div id="userScopePreview" role="status" style="font-size: 0.8rem; line-height: 1.6; padding: 8px 12px; border-radius: var(--radius-sm); background: rgba(56, 189, 248, 0.08); color: var(--color-info, #38bdf8);">يرى هذا المستخدم كل المؤسسة.</div>
+          <div id="userScopeWarning" style="display: none; font-size: 0.78rem; line-height: 1.6; padding: 8px 12px; margin-top: 6px; border-radius: var(--radius-sm); background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.35); color: var(--color-warning, #fbbf24);"></div>
         </div>
 
         <!-- التحقق بخطوتين (2FA) - رمز الأمان (PIN) للمدير العام والمستخدمين -->
@@ -7334,316 +7466,9 @@
           </div>
 
           <div class="perm-grid">
-            <!-- 1. لوحة التحكم -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">📊 لوحة التحكم والإحصائيات</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="dashboard:view" class="perm-chk">
-                <span>عرض المؤشرات المالية</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="dashboard:export" class="perm-chk">
-                <span>تصدير وطباعة لوحة التحكم</span>
-              </label>
-            </div>
-
+            <!-- مصفوفة العمليات (تُولَّد من js/system-catalog.js: كل وحدة × عرض/إنشاء/تعديل/اعتماد/ترحيل/إلغاء/تصدير) -->
+            <div id="permMatrixGrid" style="grid-column: 1 / -1; overflow-x: auto;"></div>
             <div class="perm-group-card"><div class="perm-group-title">📱 إدارة تطبيق العملاء وحساباتهم</div><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:staff_login"><span>دخول فريق العمل في التطبيق</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:view"><span>عرض حسابات تطبيق العملاء</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:create"><span>إنشاء حساب عميل</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:edit"><span>تعديل وإيقاف الحسابات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:permissions"><span>تعيين المشاريع والصلاحيات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:reset_password"><span>إعادة تعيين كلمة المرور</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:sessions"><span>إلغاء الجلسات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:invite"><span>معاينة وإرسال الدعوات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:delete"><span>حذف الحسابات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:services"><span>إدارة دليل الخدمات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:messages"><span>الرسائل والردود</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:requests_view"><span>عرض طلبات الخدمات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:requests_edit"><span>تحديث طلبات الخدمات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:requests_review"><span>اعتماد مراجعة طلبات الخدمات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:requests_convert"><span>تحويل الطلب إلى مشروع</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:requests_assign_supervisor"><span>تحديد مشرف الاستقبال وإسناد الطلبات للمشرفين</span></label><label class="perm-checkbox-item" title="عند التفعيل لا يرى الموظف طلبات الزوار ولا ردودهم إلا بعد أن تسندها إليه خدمة العملاء أو المدير العام، ولا يستطيع إسناد الطلبات لنفسه. بقية صلاحياته لا تتأثر." style="border:1px dashed rgba(245,158,11,.55);border-radius:8px;"><input class="perm-chk" name="userPerm" type="checkbox" value="client_app:supervisor"><span>🛡️ مشرف — يرى طلبات وردود الزوار المسندة إليه فقط</span></label></div>
-<div class="perm-group-card"><div class="perm-group-title">الصلاحيات الإجرائية الإضافية</div><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="revenues:export"><span>تصدير وطباعة سندات القبض</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="revenues:edit"><span>تعديل سندات القبض</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="clients:edit"><span>تعديل بيانات العملاء</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="billing:edit"><span>تعديل الفواتير والمستخلصات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="purchases:edit"><span>تعديل المشتريات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="purchases:export"><span>تصدير وطباعة المشتريات</span></label><label class="perm-checkbox-item"><input class="perm-chk" name="userPerm" type="checkbox" value="suppliers:edit"><span>تعديل بيانات الموردين</span></label></div>
-<!-- 2. المشاريع -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">🏗️ إدارة المشاريع والمقاولات</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="projects:view" class="perm-chk">
-                <span>عرض قائمة وتفاصيل المشاريع</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="projects:create" class="perm-chk">
-                <span>إضافة مشروع جديد وتحديد العقد</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="projects:edit" class="perm-chk">
-                <span>تعديل بيانات المشروع والمراحل</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="projects:approve" class="perm-chk">
-                <span>اعتماد مستخلصات ومراحل الإنجاز</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="projects:cancel" class="perm-chk">
-                <span>إلغاء أو حذف المشاريع</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="projects:export" class="perm-chk">
-                <span>تصدير وطباعة تقارير ومستندات المشاريع</span>
-              </label>
-            </div>
-
-            <!-- 3. المحاسبة والقيود -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">📒 الحسابات والقيود والمالية</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="accounting:view" class="perm-chk">
-                <span>عرض الدليل المحاسبي وميزان المراجعة</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="accounting:create" class="perm-chk">
-                <span>إنشاء قيود يومية وحسابات جديدة</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="accounting:edit" class="perm-chk">
-                <span>تعديل القيود ومراكز التكلفة والعملات</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="accounting:approve" class="perm-chk">
-                <span>اعتماد التسويات وإغلاق/إعادة فتح الفترات</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="accounting:post" class="perm-chk">
-                <span>ترحيل القيود لسجل اليومية العامة</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="accounting:close_period" class="perm-chk">
-                <span>إغلاق وإعادة فتح الفترات المحاسبية</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="accounting:export" class="perm-chk">
-                <span>تصدير القوائم المالية والميزانيات</span>
-              </label>
-            </div>
-
-            <!-- 4. الإيرادات والمستخلصات -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">💰 الإيرادات وسندات القبض والمستخلصات</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="billing:view" class="perm-chk">
-                <span>عرض الفواتير وسندات القبض والمستخلصات</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="billing:create" class="perm-chk">
-                <span>إصدار مستخلص أو فاتورة إيراد جديدة</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="revenues:create" class="perm-chk">
-                <span>إصدار وتسجيل سند قبض نقدي أو شيك</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="revenues:view" class="perm-chk">
-                <span>عرض سندات القبض والإيرادات</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="revenues:approve" class="perm-chk">
-                <span>اعتماد سندات القبض قبل الترحيل</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="billing:approve" class="perm-chk">
-                <span>اعتماد المستخلصات وفواتير العملاء</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="revenues:cancel" class="perm-chk">
-                <span>إلغاء سندات القبض أو المستخلصات</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="billing:export" class="perm-chk">
-                <span>طباعة وتصدير المستخلصات وسندات القبض</span>
-              </label>
-            </div>
-
-            <!-- 5. المصروفات -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">💸 المصروفات وسندات الصرف</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="expenses:view" class="perm-chk">
-                <span>استعراض سجل المصروفات وسندات الصرف</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="expenses:create" class="perm-chk">
-                <span>تسجيل وإصدار سند صرف جديد</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="expenses:edit" class="perm-chk">
-                <span>تعديل بيانات وتفاصيل سند الصرف</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="expenses:approve" class="perm-chk">
-                <span>اعتماد وصرف سندات نفقات المشاريع</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="expenses:cancel" class="perm-chk">
-                <span>إلغاء وحذف سند صرف</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="expenses:post" class="perm-chk">
-                <span>ترحيل سند الصرف إلى القيود المحاسبية</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="expenses:export" class="perm-chk">
-                <span>طباعة وتصدير كشوفات وسندات الصرف</span>
-              </label>
-            </div>
-
-            <!-- 6. العهد والنثريات -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">💼 النثريات والعهد الميدانية</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="custody:view" class="perm-chk">
-                <span>استعراض سجل العهد والمصروفات</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="custody:create" class="perm-chk">
-                <span>صرف وتسجيل عهدة ميدانية جديدة</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="custody:approve" class="perm-chk">
-                <span>اعتماد تسوية وتصفية العهد الميدانية</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="custody:export" class="perm-chk">
-                <span>تصدير وطباعة كشوفات العهد</span>
-              </label>
-            </div>
-
-            <!-- 7. المخزون ومواد البناء -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">📦 المخزون ومواد البناء</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="inventory:view" class="perm-chk">
-                <span>استعراض رصيد وحركات وأسعار المواد</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="inventory:create" class="perm-chk">
-                <span>إضافة وتوريد أصناف مواد جديدة للمخزن</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="inventory:edit" class="perm-chk">
-                <span>تعديل بيانات وحدات وأسعار المواد</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="inventory:issue" class="perm-chk">
-                <span>إذن صرف مواد للمشاريع وتحديث التكلفة</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="inventory:export" class="perm-chk">
-                <span>تصدير جرد المخزون وحركات الصرف</span>
-              </label>
-            </div>
-
-            <!-- 8. المشتريات والموردين -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">🏢 المشتريات والموردين</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="purchases:view" class="perm-chk">
-                <span>عرض فواتير المشتريات والموردين</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="purchases:create" class="perm-chk">
-                <span>تسجيل فاتورة شراء مواد وتوريدها</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="purchases:approve" class="perm-chk">
-                <span>اعتماد ومصادقة أوامر وفواتير الشراء</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="purchases:post" class="perm-chk">
-                <span>ترحيل فاتورة الشراء بعد الاعتماد</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="suppliers:view" class="perm-chk">
-                <span>عرض الموردين ومقاولي الباطن وكشوف حساباتهم</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="suppliers:create" class="perm-chk">
-                <span>إضافة وتعديل بيانات الموردين ومقاولي الباطن</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="suppliers:export" class="perm-chk">
-                <span>كشف حساب مورد مفصل وطباعته وتصديره</span>
-              </label>
-            </div>
-
-            <!-- 9. العملاء -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">👥 دليل العملاء والمستثمرين</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="clients:view" class="perm-chk">
-                <span>عرض سجل العملاء وأرصدتهم</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="clients:create" class="perm-chk">
-                <span>إضافة وتعديل بيانات العملاء</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="clients:export" class="perm-chk">
-                <span>كشف حساب عميل مفصل وطباعته وتصديره</span>
-              </label>
-            </div>
-
-            <!-- 10. الموارد البشرية والرواتب -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">👔 الموارد البشرية والرواتب (HR)</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="hr:view" class="perm-chk">
-                <span>عرض الموظفين والحضور ومسيرات الرواتب</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="hr:create" class="perm-chk">
-                <span>إضافة موظفين وتسجيل الحضور والسلف</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="hr:edit" class="perm-chk">
-                <span>تعديل بيانات ورواتب الموظفين</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="hr:approve" class="perm-chk">
-                <span>اعتماد طلبات الإجازات والسلف</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="hr:post" class="perm-chk">
-                <span>ترحيل مسير الرواتب إلى القيود المحاسبية</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="hr:export" class="perm-chk">
-                <span>تصدير وطباعة كشوفات الرواتب والحضور</span>
-              </label>
-            </div>
-
-            <!-- 11. الصندوق والبنك -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">🏦 حركة الصندوق والبنك</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="cash:view" class="perm-chk">
-                <span>استعراض حركة التدفقات النقدية للصندوق</span>
-              </label>
-            </div>
-
-            <!-- 12. التقارير -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">📑 مركز التقارير والأرباح</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="reports:view" class="perm-chk">
-                <span>استعراض تقارير الأرباح والميزانية العمومية</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="reports:export" class="perm-chk">
-                <span>تصدير التقارير المالية إلى Excel و PDF</span>
-              </label>
-            </div>
-
-            <!-- 13. إعدادات النظام -->
-            <div class="perm-group-card">
-              <div class="perm-group-title">⚙️ إعدادات النظام والأمان</div>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="settings:company" class="perm-chk">
-                <span>تعديل بيانات وإعدادات الشركة ومحرك البيانات</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="settings:users" class="perm-chk">
-                <span>إدارة المستخدمين ومنح الصلاحيات والنطاقات</span>
-              </label>
-              <label class="perm-checkbox-item">
-                <input type="checkbox" name="userPerm" value="settings:backup" class="perm-chk">
-                <span>النسخ الاحتياطي واستعادة البيانات</span>
-              </label>
-            </div>
 
             <!-- 12. الأمان والجلسات المخصصة للمستخدم (المكان الأخضر) -->
             <div class="perm-group-card" id="userModalSecurityCard" style="border: 1px solid rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.04); border-radius: var(--radius-sm); padding: 10px 12px; transition: var(--transition);">
@@ -8163,6 +7988,10 @@
               <option value="أعمال كهربائية">أعمال كهربائية</option>
               <option value="أعمال سباكة وصحية">أعمال سباكة وصحية</option>
               <option value="عوازل وأسقف">عوازل وأسقف</option>
+              <option value="حديد وتسليح">حديد وتسليح</option>
+              <option value="أعمال الزجاج والسيكوريت والقواطع">أعمال الزجاج والسيكوريت والقواطع</option>
+              <option value="الألمنيوم والكلادينج والواجهات">الألمنيوم والكلادينج والواجهات</option>
+              <option value="الديكور والأسقف المستعارة">الديكور والأسقف المستعارة</option>
               <option value="أخرى">أخرى</option>
             </select>
           </div>
@@ -8170,7 +7999,8 @@
 
         <div class="form-group">
           <label>الوصف التفصيلي للبند ومواصفات التنفيذ <span style="color: var(--accent-red);">*</span></label>
-          <textarea id="boqModalDesc" class="form-control" rows="2" required placeholder="توريد وصب خرسانة مسلحة جاهزة عيار 350 كجم/سم2 للأسقف والميدات..."></textarea>
+          <textarea id="boqModalDesc" class="form-control" rows="5" required placeholder="توريد وصب خرسانة مسلحة جاهزة عيار 350 كجم/سم2 للأسقف والميدات&#10;- يشمل السعر الشدات والحديد والمعالجة&#10;- القياس بالمتر المكعب حسب المخططات المعتمدة"></textarea>
+          <small style="color: var(--text-secondary); font-size: 0.72rem;">السطر الأول يُعرض كعنوان للبند، والأسطر التالية كفقرات تفصيلية تحته (في الشاشة والطباعة).</small>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px;">
@@ -8210,6 +8040,63 @@
         <div class="modal-footer">
           <button type="submit" class="btn btn-primary">حفظ بند الكميات 📊</button>
           <button type="button" class="btn btn-secondary" onclick="App.closeModal('boqItemModal')">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3.0 نافذة إعدادات كراسة التسعير / العطاء (تُحفظ آخر إعدادات لكل مشروع محلياً) -->
+  <div class="modal-overlay" id="tenderBoqModal">
+    <div class="modal-box" style="max-width: 720px;">
+      <div class="modal-header">
+        <h3>📋 كراسة تسعير / عطاء — إعدادات الطباعة</h3>
+        <button class="modal-close-btn" onclick="App.closeModal('tenderBoqModal')">&times;</button>
+      </div>
+      <form id="tenderBoqForm" onsubmit="ProjectHub.submitTenderBoqForm(event)">
+        <div class="form-group">
+          <label for="tenderBoqTitle">عنوان الكراسة / نطاق الأعمال</label>
+          <input type="text" id="tenderBoqTitle" class="form-control" maxlength="300" placeholder="يُستخدم اسم المشروع إذا تُرك فارغاً">
+        </div>
+
+        <div class="form-group">
+          <label>وضع الأسعار</label>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <label class="tender-mode-option">
+              <input type="radio" name="tenderBoqPriceMode" value="unpriced" checked>
+              <span><strong>غير مسعّرة (للعطاء)</strong><small>تُترك خانات سعر الوحدة والإجمالي فارغة ومظللة ليعبئها المقاول المتقدم.</small></span>
+            </label>
+            <label class="tender-mode-option">
+              <input type="radio" name="tenderBoqPriceMode" value="priced">
+              <span><strong>مسعّرة</strong><small>تظهر الأسعار والإجماليات والإجمالي العام مع التفقيط.</small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="tenderBoqConditions">ملاحظات وشروط عامة <small style="color: var(--text-secondary);">(تُطبع فوق الجدول — اتركها فارغة لإخفائها)</small></label>
+          <textarea id="tenderBoqConditions" class="form-control" rows="8" maxlength="8000"></textarea>
+          <button type="button" class="btn btn-secondary btn-xs" style="margin-top: 6px;" onclick="ProjectHub.resetTenderBoqConditions()">↺ استعادة الشروط الافتراضية</button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group">
+            <label for="tenderBoqBidder">مقدم العطاء (اختياري)</label>
+            <input type="text" id="tenderBoqBidder" class="form-control" maxlength="200" placeholder="اسم المقاول / الشركة">
+          </div>
+          <div class="form-group">
+            <label for="tenderBoqPeriod">الفترة الزمنية لإنهاء العمل (اختياري)</label>
+            <input type="text" id="tenderBoqPeriod" class="form-control" maxlength="200" placeholder="مثال: 90 يوماً من تاريخ الاستلام">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="tenderBoqPayment">آلية الدفع والمستخلصات (اختياري)</label>
+          <textarea id="tenderBoqPayment" class="form-control" rows="2" maxlength="1000" placeholder="مثال: دفعة مقدمة 20% ومستخلصات شهرية حسب الأعمال المنفذة"></textarea>
+          <small style="color: var(--text-secondary); font-size: 0.72rem;">الحقول الفارغة تُطبع كخط فارغ ليعبئه مقدم العطاء يدوياً.</small>
+        </div>
+
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-primary">🖨️ طباعة / حفظ PDF</button>
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal('tenderBoqModal')">إلغاء</button>
         </div>
       </form>
     </div>
@@ -9931,33 +9818,33 @@
   <!-- استدعاء ملفات الـ JavaScript الموحدة مع مانع التخزين المؤقت (Cache Buster) -->
   <!-- مكتبة Excel (~930KB) تُحمَّل عند أول تصدير أو استيراد فقط، وليس مع كل فتح للنظام -->
   <script>window.loadXlsx=function(){if(window.XLSX)return Promise.resolve(window.XLSX);return window.__xlsxLoading||(window.__xlsxLoading=new Promise(function(resolve,reject){var s=document.createElement('script');s.src='js/xlsx.full.min.js';s.onload=function(){resolve(window.XLSX);};s.onerror=function(){window.__xlsxLoading=null;s.remove();reject(new Error('تعذر تحميل مكتبة Excel، تحقق من الاتصال'));};document.head.appendChild(s);}));};</script>
-  <script src="js/dialogs.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/ui-ux.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/tafqeet.js?v=1.0.0.20261025-djqd"></script>
+  <script src="js/dialogs.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/ui-ux.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/tafqeet.js?v=1.0.0.20261202-u77p"></script>
   <script src="js/financial-labels.js"></script>
-  <script src="js/excel-export.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/system-catalog.js?v=staff-access-20261116"></script>
-  <script src="js/auth.js?v=client-separation-20261114"></script>
+  <script src="js/excel-export.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/system-catalog.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/auth.js?v=1.0.0.20261202-u77p"></script>
   <script src="js/events.js"></script>
-  <script src="js/reports.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/projects.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/project_control_ui.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/project_hub.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/accounting.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/journal-posting.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/inventory.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/hr.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/settings.js?v=client-separation-20261114"></script>
+  <script src="js/reports.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/projects.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/project_control_ui.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/project_hub.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/accounting.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/journal-posting.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/inventory.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/hr.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/settings.js?v=1.0.0.20261202-u77p"></script>
   <script src="js/print-designer.js"></script>
-  <script src="js/contracts_cashflow.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/sidebar.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/app.js?v=guest-replies-20261114"></script>
+  <script src="js/contracts_cashflow.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/sidebar.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/app.js?v=1.0.0.20261202-u77p"></script>
 
   <!-- تسجيل PWA Service Worker للهواتف والأندرويد مع التحديث الفوري للكاش -->
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js?v=1.0.0.20261025-djqd')
+        navigator.serviceWorker.register('./sw.js?v=1.0.0.20261202-u77p')
           .then((reg) => {
             console.log('✓ PWA Service Worker Registered:', reg.scope);
             // إجبار التحقق من التحديثات فورياً

@@ -6219,3 +6219,50 @@ tr.sk-row > td { padding: 14px 10px !important; }
 html body span.tab-count-badge[style*="background"] { color: var(--color-on-accent) !important; }
 /* رأس نافذة بخلفية داكنة ثابتة: يبقى العنوان فاتحاً في الوضعين */
 .modal-header[style*="#0f172a"] h3, .modal-header[style*="#1e293b"] h3 { color: #f8fafc; }
+
+/* ==========================================================================
+   جدول الكميات: وصف البند متعدد الأسطر + كراسة تسعير / عطاء (Tender BOQ)
+   ========================================================================== */
+.boq-desc-title { font-weight: 700; color: var(--text-primary); }
+.boq-desc-body { white-space: pre-line; font-size: 0.78rem; color: var(--text-secondary); margin-top: 4px; padding-right: 10px; border-right: 2px solid var(--border-light); line-height: 1.6; }
+
+.tender-mode-option { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border-light); border-radius: var(--radius-sm); background: rgba(255,255,255,0.02); cursor: pointer; }
+.tender-mode-option span { display: flex; flex-direction: column; gap: 2px; color: var(--text-primary); }
+.tender-mode-option small { font-size: 0.72rem; color: var(--text-secondary); line-height: 1.5; }
+.tender-mode-option:has(input:checked) { border-color: var(--text-gold); background: rgba(212,175,55,0.08); }
+
+.tender-boq-doc { color: #0f172a; background: #fff; }
+.tender-boq-doc .tender-title-banner { border: 1.5px solid #0f2744; border-right: 5px solid #d4af37; border-radius: 6px; padding: 10px 14px; margin: 10px 0 12px; background: #f8fafc; }
+.tender-boq-doc .tender-title-main { font-size: 1.12rem; font-weight: 900; color: #0f2744; white-space: pre-line; }
+.tender-boq-doc .tender-title-meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 6px; font-size: 0.82rem; color: #334155; }
+.tender-boq-doc .tender-title-meta strong { color: #0f2744; }
+.tender-boq-doc .tender-section-title { font-weight: 800; color: #0f2744; font-size: 0.92rem; margin-bottom: 6px; border-right: 3px solid #d4af37; padding-right: 8px; }
+.tender-boq-doc .tender-conditions-box { border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; background: #fffdf5; break-inside: avoid; page-break-inside: avoid; }
+.tender-boq-doc .tender-conditions-text { white-space: pre-line; font-size: 0.8rem; line-height: 1.75; color: #1e293b; }
+.tender-boq-doc .tender-table { font-size: 0.8rem; margin-top: 0; }
+.tender-boq-doc .tender-table th { background: #0f2744 !important; color: #fff !important; text-align: center; vertical-align: middle; }
+.tender-boq-doc .tender-table td { vertical-align: top; }
+.tender-boq-doc .t-center { text-align: center; }
+.tender-boq-doc .t-left { text-align: left; }
+.tender-boq-doc .t-num { text-align: left; direction: ltr; white-space: nowrap; }
+.tender-boq-doc .t-strong { font-weight: 700; }
+.tender-boq-doc .boq-desc-title { color: #0f2744; font-weight: 800; }
+.tender-boq-doc .boq-desc-body { color: #334155; font-size: 0.76rem; border-right-color: #cbd5e1; }
+.tender-boq-doc .tender-notes-cell, .tender-boq-doc .tender-pre { white-space: pre-line; font-size: 0.74rem; color: #475569; }
+.tender-boq-doc .tender-fill-cell { background: #eef2f7 !important; }
+.tender-boq-doc .tender-grand-total td { background: #f1f5f9 !important; font-weight: 900; font-size: 0.9rem; color: #0f2744; border-top: 2px solid #0f2744; }
+.tender-boq-doc .tender-grand-total td.tender-fill-cell { background: #e2e8f0 !important; }
+.tender-boq-doc .tender-tafqeet-strip { display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; border: 1.5px solid #86efac; background: #f0fdf4; border-radius: 6px; padding: 8px 12px; margin: 8px 0 12px; font-size: 0.86rem; font-weight: 700; color: #14532d; break-inside: avoid; page-break-inside: avoid; }
+.tender-boq-doc .tender-tafqeet-label { color: #15803d; font-weight: 800; }
+.tender-boq-doc .tender-bidder-table { font-size: 0.8rem; break-inside: avoid; page-break-inside: avoid; }
+.tender-boq-doc .tender-bidder-table th { background: #f1f5f9 !important; color: #0f2744 !important; text-align: center; }
+.tender-boq-doc .tender-bidder-table td { height: 70px; vertical-align: top; text-align: center; }
+.tender-boq-doc .tender-blank { color: #64748b; letter-spacing: 1px; }
+.tender-boq-doc tr { break-inside: avoid; page-break-inside: avoid; }
+
+@media print {
+  /* صف الإجمالي العام يُطبع مرة واحدة في نهاية الجدول لا في أسفل كل صفحة */
+  #printArea .tender-boq-doc .tender-table tfoot { display: table-row-group !important; }
+  #printArea .tender-boq-doc thead { display: table-header-group !important; }
+  #printArea .tender-boq-doc tr { break-inside: avoid !important; page-break-inside: avoid !important; }
+}

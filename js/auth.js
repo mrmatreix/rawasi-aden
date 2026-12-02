@@ -1209,7 +1209,8 @@ const Auth = {
     ProjectHub: {
       printOfficialContract: 'projects:export', printOfficialIPC: 'billing:export,projects:export', printFinalSettlementDoc: 'billing:export,projects:export',
       printQuotationDoc: 'projects:export', printChangeOrderSlip: 'projects:export', printDailyReportDoc: 'projects:export', printWeeklyReportDoc: 'projects:export',
-      printHandoverDoc: 'projects:export', printCorrespondenceDoc: 'projects:export', printIntegratedQuotationOfficialDoc: 'projects:export'
+      printHandoverDoc: 'projects:export', printCorrespondenceDoc: 'projects:export', printIntegratedQuotationOfficialDoc: 'projects:export',
+      printTenderBoq: 'projects:export'
     },
     Projects: { printCurrentProjectDetails: 'projects:export,reports:export', printProjectReport: 'projects:export,reports:export' },
     Reports: { printSupplierStatement: 'suppliers:export,reports:export', printActiveReport: 'reports:export' },

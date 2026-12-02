@@ -671,7 +671,7 @@ const ProjectHub = {
       const currentSelected = catFilter.value;
       let optionsHtml = '<option value="">جميع التصنيفات الإنشائية (WBS)</option>';
       Array.from(categoriesSet).sort().forEach(cat => {
-        optionsHtml += `<option value="${cat}" ${currentSelected === cat ? 'selected' : ''}>${cat}</option>`;
+        optionsHtml += `<option value="${this.escapeHtml(cat)}" ${currentSelected === cat ? 'selected' : ''}>${this.escapeHtml(cat)}</option>`;
       });
       catFilter.innerHTML = optionsHtml;
     }
@@ -739,13 +739,13 @@ const ProjectHub = {
 
       return `
         <tr style="${isOverbilled ? 'background: rgba(239,68,68,0.03);' : ''}">
-          <td><strong style="color: var(--text-gold);">${b.item_no}</strong></td>
+          <td><strong style="color: var(--text-gold);">${this.escapeHtml(b.item_no)}</strong></td>
           <td>
-            <div style="font-weight: 700; color: #fff;">${b.description}</div>
-            ${b.notes ? `<div style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 2px;">📝 ${b.notes}</div>` : ''}
+            ${this.formatBoqDescriptionHtml(b.description)}
+            ${b.notes ? `<div style="font-size: 0.72rem; color: var(--text-secondary); margin-top: 2px; white-space: pre-line;">📝 ${this.escapeHtml(b.notes)}</div>` : ''}
           </td>
-          <td><span class="badge" style="background: rgba(255,255,255,0.05); color: var(--text-secondary, #cbd5e1); font-size: 0.72rem;">${b.category || 'عام'}</span></td>
-          <td style="text-align: center;"><strong>${b.unit}</strong></td>
+          <td><span class="badge" style="background: rgba(255,255,255,0.05); color: var(--text-secondary, #cbd5e1); font-size: 0.72rem;">${this.escapeHtml(b.category || 'عام')}</span></td>
+          <td style="text-align: center;"><strong>${this.escapeHtml(b.unit)}</strong></td>
           <td><strong>${App.formatNumber(cQty)}</strong></td>
           <td>
             <div style="display: flex; align-items: center; gap: 6px;">
@@ -782,6 +782,238 @@ const ProjectHub = {
         <td colspan="2"></td>
       </tr>
     `;
+  },
+
+  // تهريب أي نص من المستخدم أو قاعدة البيانات قبل إدراجه في innerHTML أو قالب الطباعة
+  escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  },
+
+  // وصف البند متعدد الأسطر: السطر الأول عنوان البند، وما بعده فقرات تفصيلية (white-space: pre-line)
+  formatBoqDescriptionHtml(description) {
+    const lines = String(description ?? '').replace(/\r\n?/g, '\n').split('\n');
+    while (lines.length && !lines[0].trim()) lines.shift();
+    const title = (lines.shift() || '').trim();
+    const body = lines.join('\n').trim();
+    return `<div class="boq-desc"><div class="boq-desc-title">${this.escapeHtml(title)}</div>${body ? `<div class="boq-desc-body">${this.escapeHtml(body)}</div>` : ''}</div>`;
+  },
+
+  // =========================================================================
+  // كراسة تسعير / عطاء (Tender BOQ) — طباعة A4 / PDF من بنود جدول الكميات
+  // =========================================================================
+  TENDER_DEFAULT_CONDITIONS: [
+    '1. على مقدم العطاء زيارة الموقع والاطلاع على كافة البنود والكميات والمخططات قبل التسعير، وإبلاغ المالك كتابياً بأي ملاحظة.',
+    '2. تقديم شهادات المنشأ لجميع المواد، ولا تُقبل المنتجات مجهولة المصدر، وتخضع العينات للاعتماد المسبق من المهندس المشرف.',
+    '3. يوفر مقدم العطاء مكاناً لتخزين المواد وأشرطة ولوحات السلامة والحواجز الواقية، ويعالج العوائق بالتنسيق مع الإدارة.',
+    '4. تُرحَّل جميع مخلفات الأعمال أولاً بأول إلى الأماكن المخصصة خارج الموقع.',
+    '5. يمكن لمقدم العطاء توريد المواد محلياً أو استيرادها خلال فترة العقد.',
+    '6. عند كل مستخلص تُقاس الكميات الفعلية بدقة في الموقع مع خصم جميع الفراغات والفتحات دون استثناء، بعد اعتماد المهندس المشرف، ولا تُحتسب الأعمال غير المطابقة للمواصفات حتى يتم تصحيحها.'
+  ].join('\n'),
+
+  tenderStorageKey() {
+    return `rawasi_tender_boq_settings_${this.currentProjectId || this.data?.project?.id || 'default'}`;
+  },
+
+  loadTenderBoqSettings() {
+    const defaults = { title: '', mode: 'unpriced', conditions: this.TENDER_DEFAULT_CONDITIONS, bidder: '', period: '', payment: '' };
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.tenderStorageKey()) || 'null');
+      if (saved && typeof saved === 'object') {
+        const merged = { ...defaults };
+        Object.keys(defaults).forEach(k => { if (typeof saved[k] === 'string') merged[k] = saved[k]; });
+        if (merged.mode !== 'priced') merged.mode = 'unpriced';
+        return merged;
+      }
+    } catch (e) { /* إعدادات تالفة: نعود للافتراضي */ }
+    return defaults;
+  },
+
+  openTenderBoqModal() {
+    if (!this.data || !this.data.project) {
+      App.showToast('يرجى اختيار مشروع أولاً', 'warning');
+      return;
+    }
+    if (typeof Auth !== 'undefined' && Auth.hasPermission && !Auth.hasPermission('projects:export')) {
+      App.showToast('⛔ لا تملك صلاحية الطباعة والتصدير لهذا المستند', 'error');
+      return;
+    }
+    if (!(this.data.boq || []).length) {
+      App.showToast('جدول الكميات لهذا المشروع فارغ — أضف بنوداً أولاً قبل طباعة كراسة التسعير', 'warning');
+      return;
+    }
+    const s = this.loadTenderBoqSettings();
+    document.getElementById('tenderBoqTitle').value = s.title;
+    document.getElementById('tenderBoqTitle').placeholder = this.data.project.name || 'اسم المشروع';
+    document.querySelectorAll('input[name="tenderBoqPriceMode"]').forEach(r => { r.checked = r.value === s.mode; });
+    document.getElementById('tenderBoqConditions').value = s.conditions;
+    document.getElementById('tenderBoqBidder').value = s.bidder;
+    document.getElementById('tenderBoqPeriod').value = s.period;
+    document.getElementById('tenderBoqPayment').value = s.payment;
+    App.openModal('tenderBoqModal');
+  },
+
+  resetTenderBoqConditions() {
+    document.getElementById('tenderBoqConditions').value = this.TENDER_DEFAULT_CONDITIONS;
+  },
+
+  submitTenderBoqForm(e) {
+    if (e) e.preventDefault();
+    const settings = {
+      title: document.getElementById('tenderBoqTitle').value.trim(),
+      mode: document.querySelector('input[name="tenderBoqPriceMode"]:checked')?.value === 'priced' ? 'priced' : 'unpriced',
+      conditions: document.getElementById('tenderBoqConditions').value,
+      bidder: document.getElementById('tenderBoqBidder').value.trim(),
+      period: document.getElementById('tenderBoqPeriod').value.trim(),
+      payment: document.getElementById('tenderBoqPayment').value.trim()
+    };
+    try { localStorage.setItem(this.tenderStorageKey(), JSON.stringify(settings)); } catch (err) { /* التخزين ممتلئ أو معطل: نطبع دون حفظ */ }
+    App.closeModal('tenderBoqModal');
+    this.printTenderBoq(settings);
+  },
+
+  printTenderBoq(settings) {
+    const printArea = document.getElementById('printArea');
+    if (!printArea || !this.data || !this.data.project) return;
+    const s = settings || this.loadTenderBoqSettings();
+    const esc = v => this.escapeHtml(v);
+    const project = this.data.project;
+    const items = this.data.boq || [];
+    const curr = project.currency || 'ر.ي';
+    const priced = s.mode === 'priced';
+    const blankLine = '____________________';
+    const fieldOrBlank = v => (String(v || '').trim() ? esc(v) : `<span class="tender-blank">${blankLine}</span>`);
+
+    const title = (s.title || '').trim() || project.name || 'كراسة جدول الكميات';
+    const docTitle = 'كراسة جدول الكميات للعطاء والتسعير';
+    const docRef = `TND-${project.code || project.id || 'PRJ'}`;
+    const cfg = (typeof Settings !== 'undefined' && Settings.getPrintConfig) ? Settings.getPrintConfig() : {};
+    const todayDate = new Date().toISOString().split('T')[0];
+    const timeStr = new Date().toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' });
+
+    // الترويسة الرسمية: يُمرَّر عنوان مؤقت لا يطابق أسماء المستندات المخصصة في الإعدادات ثم يُستبدل بعنوان الكراسة
+    const placeholder = '%%TENDER_DOC_TITLE%%';
+    let headerHtml;
+    if (typeof Settings !== 'undefined' && Settings.renderReportHeader) {
+      headerHtml = Settings.renderReportHeader(placeholder, [
+        { label: 'رقم المرجع', val: esc(docRef) },
+        { label: 'تاريخ الإصدار', val: `${todayDate} - ${timeStr}` }
+      ], cfg).split(placeholder).join(esc(docTitle));
+      Settings.setPrintTitle && Settings.setPrintTitle(`${docTitle} - ${docRef}`);
+    } else {
+      headerHtml = `<div style="text-align:center; margin-bottom:12px;"><h2 style="color:#0f2744; margin:0;">${esc(cfg.header_title || 'شركة رواسي عدن للهندسة والمقاولات')}</h2><h3 style="margin:6px 0;">${esc(docTitle)}</h3><div>رقم المرجع: ${esc(docRef)} | تاريخ الإصدار: ${todayDate}</div></div>`;
+    }
+    const footerHtml = (typeof Settings !== 'undefined' && Settings.renderReportFooter)
+      ? Settings.renderReportFooter(cfg)
+      : `<div style="text-align:center; font-size:0.75rem; color:#64748b; margin-top:16px;">${esc(cfg.footer_notes || '')}</div>`;
+
+    let grandTotal = 0;
+    const rows = items.map((b, idx) => {
+      const qty = Number(b.contract_qty) || 0;
+      const rate = Number(b.unit_rate) || 0;
+      const total = Number(b.total_amount) || (qty * rate);
+      grandTotal += total;
+      return `
+        <tr>
+          <td class="t-center t-strong">${esc(b.item_no || (idx + 1))}</td>
+          <td class="tender-desc-cell">${this.formatBoqDescriptionHtml(b.description)}</td>
+          <td class="t-center">${esc(b.unit || '-')}</td>
+          <td class="t-center t-strong">${App.formatNumber(qty)}</td>
+          <td class="t-num ${priced ? '' : 'tender-fill-cell'}">${priced ? App.formatNumber(rate) : ''}</td>
+          <td class="t-num ${priced ? 't-strong' : 'tender-fill-cell'}">${priced ? App.formatNumber(total) : ''}</td>
+          <td class="tender-notes-cell">${esc(b.notes || '')}</td>
+        </tr>`;
+    }).join('');
+
+    const conditions = String(s.conditions || '').trim();
+    const conditionsHtml = conditions ? `
+      <div class="tender-conditions-box">
+        <div class="tender-section-title">ملاحظات وشروط عامة</div>
+        <div class="tender-conditions-text">${esc(conditions)}</div>
+      </div>` : '';
+
+    const knownCurrency = !(typeof Tafqeet === 'function' && Tafqeet.DICTIONARY) || !!Tafqeet.DICTIONARY[curr];
+    const tafqeetText = (priced && knownCurrency && typeof Tafqeet === 'function') ? Tafqeet(grandTotal, curr) : '';
+    const tafqeetHtml = priced ? `
+      <div class="tender-tafqeet-strip">
+        <span class="tender-tafqeet-label">الإجمالي العام كتابةً:</span>
+        <span>${esc(tafqeetText || `${App.formatNumber(grandTotal)} ${curr}`)}</span>
+      </div>` : '';
+
+    const clientName = project.client_company || project.client_name || '';
+
+    // الكراسة A4 طولي دائماً بغض النظر عن اتجاه الطباعة العام في الإعدادات
+    const docClass = ((typeof Settings !== 'undefined' && Settings.getReportDocClass) ? Settings.getReportDocClass(cfg) : 'multi-page-report-document')
+      .replace('orientation-landscape', '').trim();
+
+    printArea.innerHTML = `
+      <style id="tenderBoqPageStyle">@page { size: A4 portrait !important; margin: 10mm 8mm !important; }</style>
+      <div class="${docClass} tender-boq-doc">
+        ${headerHtml}
+        <div class="report-content-body">
+          <div class="tender-title-banner">
+            <div class="tender-title-main">${esc(title)}</div>
+            <div class="tender-title-meta">
+              <span>المالك / العميل: <strong>${clientName ? esc(clientName) : blankLine}</strong></span>
+              <span>رمز المشروع: <strong>${esc(project.code || '-')}</strong></span>
+              ${s.title && project.name && s.title !== project.name ? `<span>المشروع: <strong>${esc(project.name)}</strong></span>` : ''}
+            </div>
+          </div>
+
+          ${conditionsHtml}
+
+          <table class="official-report-table tender-table">
+            <thead>
+              <tr>
+                <th style="width: 6%;">م</th>
+                <th style="width: 40%;">بيان العمل ومواصفاتها</th>
+                <th style="width: 7%;">الوحدة</th>
+                <th style="width: 8%;">الكمية</th>
+                <th style="width: 12%;">سعر الوحدة (${esc(curr)})</th>
+                <th style="width: 14%;">الإجمالي (${esc(curr)})</th>
+                <th style="width: 13%;">ملاحظات</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows}
+            </tbody>
+            <tfoot>
+              <tr class="tender-grand-total">
+                <td colspan="5" class="t-left">الإجمالي العام (${esc(curr)})</td>
+                <td class="t-num ${priced ? '' : 'tender-fill-cell'}">${priced ? App.formatNumber(grandTotal) : ''}</td>
+                <td></td>
+              </tr>
+            </tfoot>
+          </table>
+
+          ${tafqeetHtml}
+
+          <table class="official-report-table tender-bidder-table">
+            <thead>
+              <tr>
+                <th style="width: 25%;">مقدم العطاء</th>
+                <th style="width: 22%;">الفترة الزمنية لإنهاء العمل</th>
+                <th style="width: 28%;">آلية الدفع والمستخلصات</th>
+                <th style="width: 25%;">التوقيع والختم والتاريخ</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>${fieldOrBlank(s.bidder)}</td>
+                <td>${fieldOrBlank(s.period)}</td>
+                <td class="tender-pre">${fieldOrBlank(s.payment)}</td>
+                <td class="tender-sign-cell"></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        ${footerHtml}
+      </div>
+    `;
+
+    // #printArea يظهر عند الطباعة فقط عبر قواعد @media print العامة؛ قاعدة @page الخاصة بالكراسة تُزال بعد الطباعة
+    const cleanup = () => { document.getElementById('tenderBoqPageStyle')?.remove(); window.removeEventListener('afterprint', cleanup); };
+    window.addEventListener('afterprint', cleanup);
+    setTimeout(() => window.print(), 150);
   },
 
   // =========================================================================

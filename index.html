@@ -13,9 +13,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="رواسي عدن">
   <meta name="format-detection" content="telephone=no">
-  <link rel="manifest" href="manifest.json?v=1.0.0.20261025-djqd">
-  <link rel="stylesheet" href="css/style.css?v=matrix-ui-20261124">
-  <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261025-djqd">
+  <link rel="manifest" href="manifest.json?v=1.0.0.20261202-u77p">
+  <link rel="stylesheet" href="css/style.css?v=1.0.0.20261202-u77p">
+  <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261202-u77p">
   <link rel="icon" type="image/svg+xml" href="images/icon.svg">
   <link rel="apple-touch-icon" href="images/icon.svg">
 </head>
@@ -1385,6 +1385,9 @@
                 <button class="btn btn-secondary btn-sm" onclick="ProjectHub.exportBoqToExcel()" title="تصدير جدول الكميات إلى ملف Excel رسمي">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
                   <span>📤 تصدير Excel</span>
+                </button>
+                <button class="btn btn-secondary btn-sm" onclick="ProjectHub.openTenderBoqModal()" title="طباعة كراسة جدول الكميات للعطاء والتسعير (A4 / PDF)">
+                  <span>📋 كراسة تسعير / عطاء</span>
                 </button>
                 <button class="btn btn-primary btn-sm" onclick="ProjectHub.openNewBoqModal()">
                   <span>+ إضافة بند جديد</span>
@@ -7985,6 +7988,10 @@
               <option value="أعمال كهربائية">أعمال كهربائية</option>
               <option value="أعمال سباكة وصحية">أعمال سباكة وصحية</option>
               <option value="عوازل وأسقف">عوازل وأسقف</option>
+              <option value="حديد وتسليح">حديد وتسليح</option>
+              <option value="أعمال الزجاج والسيكوريت والقواطع">أعمال الزجاج والسيكوريت والقواطع</option>
+              <option value="الألمنيوم والكلادينج والواجهات">الألمنيوم والكلادينج والواجهات</option>
+              <option value="الديكور والأسقف المستعارة">الديكور والأسقف المستعارة</option>
               <option value="أخرى">أخرى</option>
             </select>
           </div>
@@ -7992,7 +7999,8 @@
 
         <div class="form-group">
           <label>الوصف التفصيلي للبند ومواصفات التنفيذ <span style="color: var(--accent-red);">*</span></label>
-          <textarea id="boqModalDesc" class="form-control" rows="2" required placeholder="توريد وصب خرسانة مسلحة جاهزة عيار 350 كجم/سم2 للأسقف والميدات..."></textarea>
+          <textarea id="boqModalDesc" class="form-control" rows="5" required placeholder="توريد وصب خرسانة مسلحة جاهزة عيار 350 كجم/سم2 للأسقف والميدات&#10;- يشمل السعر الشدات والحديد والمعالجة&#10;- القياس بالمتر المكعب حسب المخططات المعتمدة"></textarea>
+          <small style="color: var(--text-secondary); font-size: 0.72rem;">السطر الأول يُعرض كعنوان للبند، والأسطر التالية كفقرات تفصيلية تحته (في الشاشة والطباعة).</small>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 10px;">
@@ -8032,6 +8040,63 @@
         <div class="modal-footer">
           <button type="submit" class="btn btn-primary">حفظ بند الكميات 📊</button>
           <button type="button" class="btn btn-secondary" onclick="App.closeModal('boqItemModal')">إلغاء</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3.0 نافذة إعدادات كراسة التسعير / العطاء (تُحفظ آخر إعدادات لكل مشروع محلياً) -->
+  <div class="modal-overlay" id="tenderBoqModal">
+    <div class="modal-box" style="max-width: 720px;">
+      <div class="modal-header">
+        <h3>📋 كراسة تسعير / عطاء — إعدادات الطباعة</h3>
+        <button class="modal-close-btn" onclick="App.closeModal('tenderBoqModal')">&times;</button>
+      </div>
+      <form id="tenderBoqForm" onsubmit="ProjectHub.submitTenderBoqForm(event)">
+        <div class="form-group">
+          <label for="tenderBoqTitle">عنوان الكراسة / نطاق الأعمال</label>
+          <input type="text" id="tenderBoqTitle" class="form-control" maxlength="300" placeholder="يُستخدم اسم المشروع إذا تُرك فارغاً">
+        </div>
+
+        <div class="form-group">
+          <label>وضع الأسعار</label>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            <label class="tender-mode-option">
+              <input type="radio" name="tenderBoqPriceMode" value="unpriced" checked>
+              <span><strong>غير مسعّرة (للعطاء)</strong><small>تُترك خانات سعر الوحدة والإجمالي فارغة ومظللة ليعبئها المقاول المتقدم.</small></span>
+            </label>
+            <label class="tender-mode-option">
+              <input type="radio" name="tenderBoqPriceMode" value="priced">
+              <span><strong>مسعّرة</strong><small>تظهر الأسعار والإجماليات والإجمالي العام مع التفقيط.</small></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="tenderBoqConditions">ملاحظات وشروط عامة <small style="color: var(--text-secondary);">(تُطبع فوق الجدول — اتركها فارغة لإخفائها)</small></label>
+          <textarea id="tenderBoqConditions" class="form-control" rows="8" maxlength="8000"></textarea>
+          <button type="button" class="btn btn-secondary btn-xs" style="margin-top: 6px;" onclick="ProjectHub.resetTenderBoqConditions()">↺ استعادة الشروط الافتراضية</button>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="form-group">
+            <label for="tenderBoqBidder">مقدم العطاء (اختياري)</label>
+            <input type="text" id="tenderBoqBidder" class="form-control" maxlength="200" placeholder="اسم المقاول / الشركة">
+          </div>
+          <div class="form-group">
+            <label for="tenderBoqPeriod">الفترة الزمنية لإنهاء العمل (اختياري)</label>
+            <input type="text" id="tenderBoqPeriod" class="form-control" maxlength="200" placeholder="مثال: 90 يوماً من تاريخ الاستلام">
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="tenderBoqPayment">آلية الدفع والمستخلصات (اختياري)</label>
+          <textarea id="tenderBoqPayment" class="form-control" rows="2" maxlength="1000" placeholder="مثال: دفعة مقدمة 20% ومستخلصات شهرية حسب الأعمال المنفذة"></textarea>
+          <small style="color: var(--text-secondary); font-size: 0.72rem;">الحقول الفارغة تُطبع كخط فارغ ليعبئه مقدم العطاء يدوياً.</small>
+        </div>
+
+        <div class="modal-footer">
+          <button type="submit" class="btn btn-primary">🖨️ طباعة / حفظ PDF</button>
+          <button type="button" class="btn btn-secondary" onclick="App.closeModal('tenderBoqModal')">إلغاء</button>
         </div>
       </form>
     </div>
@@ -9753,33 +9818,33 @@
   <!-- استدعاء ملفات الـ JavaScript الموحدة مع مانع التخزين المؤقت (Cache Buster) -->
   <!-- مكتبة Excel (~930KB) تُحمَّل عند أول تصدير أو استيراد فقط، وليس مع كل فتح للنظام -->
   <script>window.loadXlsx=function(){if(window.XLSX)return Promise.resolve(window.XLSX);return window.__xlsxLoading||(window.__xlsxLoading=new Promise(function(resolve,reject){var s=document.createElement('script');s.src='js/xlsx.full.min.js';s.onload=function(){resolve(window.XLSX);};s.onerror=function(){window.__xlsxLoading=null;s.remove();reject(new Error('تعذر تحميل مكتبة Excel، تحقق من الاتصال'));};document.head.appendChild(s);}));};</script>
-  <script src="js/dialogs.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/ui-ux.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/tafqeet.js?v=1.0.0.20261025-djqd"></script>
+  <script src="js/dialogs.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/ui-ux.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/tafqeet.js?v=1.0.0.20261202-u77p"></script>
   <script src="js/financial-labels.js"></script>
-  <script src="js/excel-export.js?v=perm-matrix-20261124"></script>
-  <script src="js/system-catalog.js?v=legacy-perms-20261124"></script>
-  <script src="js/auth.js?v=print-guard-20261124"></script>
+  <script src="js/excel-export.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/system-catalog.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/auth.js?v=1.0.0.20261202-u77p"></script>
   <script src="js/events.js"></script>
-  <script src="js/reports.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/projects.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/project_control_ui.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/project_hub.js?v=perm-matrix-20261124"></script>
-  <script src="js/accounting.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/journal-posting.js?v=perm-matrix-20261124"></script>
-  <script src="js/inventory.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/hr.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/settings.js?v=matrix-ui-20261124"></script>
+  <script src="js/reports.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/projects.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/project_control_ui.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/project_hub.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/accounting.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/journal-posting.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/inventory.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/hr.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/settings.js?v=1.0.0.20261202-u77p"></script>
   <script src="js/print-designer.js"></script>
-  <script src="js/contracts_cashflow.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/sidebar.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/app.js?v=print-guard-20261124"></script>
+  <script src="js/contracts_cashflow.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/sidebar.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/app.js?v=1.0.0.20261202-u77p"></script>
 
   <!-- تسجيل PWA Service Worker للهواتف والأندرويد مع التحديث الفوري للكاش -->
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js?v=1.0.0.20261025-djqd')
+        navigator.serviceWorker.register('./sw.js?v=1.0.0.20261202-u77p')
           .then((reg) => {
             console.log('✓ PWA Service Worker Registered:', reg.scope);
             // إجبار التحقق من التحديثات فورياً
