@@ -13,9 +13,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="رواسي عدن">
   <meta name="format-detection" content="telephone=no">
-  <link rel="manifest" href="manifest.json?v=1.0.0.20261202-u77p">
-  <link rel="stylesheet" href="css/style.css?v=1.0.0.20261202-u77p">
-  <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261202-u77p">
+  <link rel="manifest" href="manifest.json?v=1.0.0.20261202-hg6d">
+  <link rel="stylesheet" href="css/style.css?v=1.0.0.20261202-hg6d">
+  <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261202-hg6d">
   <link rel="icon" type="image/svg+xml" href="images/icon.svg">
   <link rel="apple-touch-icon" href="images/icon.svg">
 </head>
@@ -8046,55 +8046,70 @@
   </div>
 
   <!-- 3.0 نافذة إعدادات كراسة التسعير / العطاء (تُحفظ آخر إعدادات لكل مشروع محلياً) -->
-  <div class="modal-overlay" id="tenderBoqModal">
-    <div class="modal-box" style="max-width: 720px;">
+  <div class="modal-overlay" id="tenderBoqModal" role="dialog" aria-modal="true" aria-labelledby="tenderBoqModalTitle">
+    <div class="modal-box tender-modal-box">
       <div class="modal-header">
-        <h3>📋 كراسة تسعير / عطاء — إعدادات الطباعة</h3>
-        <button class="modal-close-btn" onclick="App.closeModal('tenderBoqModal')">&times;</button>
+        <h3 id="tenderBoqModalTitle">📋 كراسة تسعير / عطاء — إعدادات الطباعة</h3>
+        <button type="button" class="modal-close-btn" aria-label="إغلاق" onclick="App.closeModal('tenderBoqModal')">&times;</button>
       </div>
-      <form id="tenderBoqForm" onsubmit="ProjectHub.submitTenderBoqForm(event)">
-        <div class="form-group">
-          <label for="tenderBoqTitle">عنوان الكراسة / نطاق الأعمال</label>
-          <input type="text" id="tenderBoqTitle" class="form-control" maxlength="300" placeholder="يُستخدم اسم المشروع إذا تُرك فارغاً">
-        </div>
+      <form id="tenderBoqForm" class="tender-form" novalidate onsubmit="ProjectHub.submitTenderBoqForm(event)">
+        <div class="tender-form-body">
+          <!-- ملخص البنود قبل الطباعة -->
+          <div id="tenderBoqSummary" class="tender-summary" aria-live="polite"></div>
 
-        <div class="form-group">
-          <label>وضع الأسعار</label>
-          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
-            <label class="tender-mode-option">
-              <input type="radio" name="tenderBoqPriceMode" value="unpriced" checked>
-              <span><strong>غير مسعّرة (للعطاء)</strong><small>تُترك خانات سعر الوحدة والإجمالي فارغة ومظللة ليعبئها المقاول المتقدم.</small></span>
-            </label>
-            <label class="tender-mode-option">
-              <input type="radio" name="tenderBoqPriceMode" value="priced">
-              <span><strong>مسعّرة</strong><small>تظهر الأسعار والإجماليات والإجمالي العام مع التفقيط.</small></span>
-            </label>
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label for="tenderBoqConditions">ملاحظات وشروط عامة <small style="color: var(--text-secondary);">(تُطبع فوق الجدول — اتركها فارغة لإخفائها)</small></label>
-          <textarea id="tenderBoqConditions" class="form-control" rows="8" maxlength="8000"></textarea>
-          <button type="button" class="btn btn-secondary btn-xs" style="margin-top: 6px;" onclick="ProjectHub.resetTenderBoqConditions()">↺ استعادة الشروط الافتراضية</button>
-        </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
           <div class="form-group">
-            <label for="tenderBoqBidder">مقدم العطاء (اختياري)</label>
-            <input type="text" id="tenderBoqBidder" class="form-control" maxlength="200" placeholder="اسم المقاول / الشركة">
+            <label for="tenderBoqTitle">عنوان الكراسة / نطاق الأعمال</label>
+            <input type="text" id="tenderBoqTitle" class="form-control" maxlength="300" autocomplete="off" placeholder="يُستخدم اسم المشروع إذا تُرك فارغاً">
+          </div>
+
+          <fieldset class="form-group tender-fieldset">
+            <legend>وضع الأسعار</legend>
+            <div class="tender-mode-grid">
+              <label class="tender-mode-option">
+                <input type="radio" name="tenderBoqPriceMode" value="unpriced" checked onchange="ProjectHub.updateTenderBoqSummary()">
+                <span><strong>غير مسعّرة (للعطاء)</strong><small>تُترك خانات سعر الوحدة والإجمالي فارغة ومظللة ليعبئها المقاول المتقدم.</small></span>
+              </label>
+              <label class="tender-mode-option">
+                <input type="radio" name="tenderBoqPriceMode" value="priced" onchange="ProjectHub.updateTenderBoqSummary()">
+                <span><strong>مسعّرة</strong><small>تظهر الأسعار والإجماليات والإجمالي العام مع التفقيط.</small></span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="form-group tender-check-row">
+            <label class="tender-check">
+              <input type="checkbox" id="tenderBoqGroupByCategory" onchange="ProjectHub.updateTenderBoqSummary()">
+              <span>تجميع البنود حسب التصنيف (أقسام بعناوين ومجموع فرعي لكل قسم)</span>
+            </label>
+          </div>
+
+          <div class="form-group">
+            <div class="tender-label-row">
+              <label for="tenderBoqConditions">ملاحظات وشروط عامة</label>
+              <button type="button" class="btn btn-secondary btn-xs" onclick="ProjectHub.resetTenderBoqConditions()">↺ الشروط الافتراضية</button>
+            </div>
+            <textarea id="tenderBoqConditions" class="form-control tender-conditions-input" rows="6" maxlength="8000" aria-describedby="tenderBoqConditionsHint"></textarea>
+            <small id="tenderBoqConditionsHint" class="tender-hint">تُطبع في مربع فوق الجدول مباشرة. اتركها فارغة لإخفاء المربع.</small>
+          </div>
+
+          <div class="tender-grid-2">
+            <div class="form-group">
+              <label for="tenderBoqBidder">مقدم العطاء <small class="tender-optional">(اختياري)</small></label>
+              <input type="text" id="tenderBoqBidder" class="form-control" maxlength="200" autocomplete="off" placeholder="اسم المقاول / الشركة">
+            </div>
+            <div class="form-group">
+              <label for="tenderBoqPeriod">الفترة الزمنية لإنهاء العمل <small class="tender-optional">(اختياري)</small></label>
+              <input type="text" id="tenderBoqPeriod" class="form-control" maxlength="200" autocomplete="off" placeholder="مثال: 90 يوماً من تاريخ الاستلام">
+            </div>
           </div>
           <div class="form-group">
-            <label for="tenderBoqPeriod">الفترة الزمنية لإنهاء العمل (اختياري)</label>
-            <input type="text" id="tenderBoqPeriod" class="form-control" maxlength="200" placeholder="مثال: 90 يوماً من تاريخ الاستلام">
+            <label for="tenderBoqPayment">آلية الدفع والمستخلصات <small class="tender-optional">(اختياري)</small></label>
+            <textarea id="tenderBoqPayment" class="form-control" rows="2" maxlength="1000" placeholder="مثال: دفعة مقدمة 20% ومستخلصات شهرية حسب الأعمال المنفذة"></textarea>
+            <small class="tender-hint">الحقول الفارغة تُطبع كخط فارغ ليعبئه مقدم العطاء يدوياً.</small>
           </div>
         </div>
-        <div class="form-group">
-          <label for="tenderBoqPayment">آلية الدفع والمستخلصات (اختياري)</label>
-          <textarea id="tenderBoqPayment" class="form-control" rows="2" maxlength="1000" placeholder="مثال: دفعة مقدمة 20% ومستخلصات شهرية حسب الأعمال المنفذة"></textarea>
-          <small style="color: var(--text-secondary); font-size: 0.72rem;">الحقول الفارغة تُطبع كخط فارغ ليعبئه مقدم العطاء يدوياً.</small>
-        </div>
 
-        <div class="modal-footer">
+        <div class="modal-footer tender-modal-footer">
           <button type="submit" class="btn btn-primary">🖨️ طباعة / حفظ PDF</button>
           <button type="button" class="btn btn-secondary" onclick="App.closeModal('tenderBoqModal')">إلغاء</button>
         </div>
@@ -9818,33 +9833,33 @@
   <!-- استدعاء ملفات الـ JavaScript الموحدة مع مانع التخزين المؤقت (Cache Buster) -->
   <!-- مكتبة Excel (~930KB) تُحمَّل عند أول تصدير أو استيراد فقط، وليس مع كل فتح للنظام -->
   <script>window.loadXlsx=function(){if(window.XLSX)return Promise.resolve(window.XLSX);return window.__xlsxLoading||(window.__xlsxLoading=new Promise(function(resolve,reject){var s=document.createElement('script');s.src='js/xlsx.full.min.js';s.onload=function(){resolve(window.XLSX);};s.onerror=function(){window.__xlsxLoading=null;s.remove();reject(new Error('تعذر تحميل مكتبة Excel، تحقق من الاتصال'));};document.head.appendChild(s);}));};</script>
-  <script src="js/dialogs.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/ui-ux.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/tafqeet.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/dialogs.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/ui-ux.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/tafqeet.js?v=1.0.0.20261202-hg6d"></script>
   <script src="js/financial-labels.js"></script>
-  <script src="js/excel-export.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/system-catalog.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/auth.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/excel-export.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/system-catalog.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/auth.js?v=1.0.0.20261202-hg6d"></script>
   <script src="js/events.js"></script>
-  <script src="js/reports.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/projects.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/project_control_ui.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/project_hub.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/accounting.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/journal-posting.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/inventory.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/hr.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/settings.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/reports.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/projects.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/project_control_ui.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/project_hub.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/accounting.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/journal-posting.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/inventory.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/hr.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/settings.js?v=1.0.0.20261202-hg6d"></script>
   <script src="js/print-designer.js"></script>
-  <script src="js/contracts_cashflow.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/sidebar.js?v=1.0.0.20261202-u77p"></script>
-  <script src="js/app.js?v=1.0.0.20261202-u77p"></script>
+  <script src="js/contracts_cashflow.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/sidebar.js?v=1.0.0.20261202-hg6d"></script>
+  <script src="js/app.js?v=1.0.0.20261202-hg6d"></script>
 
   <!-- تسجيل PWA Service Worker للهواتف والأندرويد مع التحديث الفوري للكاش -->
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js?v=1.0.0.20261202-u77p')
+        navigator.serviceWorker.register('./sw.js?v=1.0.0.20261202-hg6d')
           .then((reg) => {
             console.log('✓ PWA Service Worker Registered:', reg.scope);
             // إجبار التحقق من التحديثات فورياً

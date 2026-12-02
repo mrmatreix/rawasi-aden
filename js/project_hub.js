@@ -815,17 +815,65 @@ const ProjectHub = {
   },
 
   loadTenderBoqSettings() {
-    const defaults = { title: '', mode: 'unpriced', conditions: this.TENDER_DEFAULT_CONDITIONS, bidder: '', period: '', payment: '' };
+    const defaults = { title: '', mode: 'unpriced', groupByCategory: false, conditions: this.TENDER_DEFAULT_CONDITIONS, bidder: '', period: '', payment: '' };
     try {
       const saved = JSON.parse(localStorage.getItem(this.tenderStorageKey()) || 'null');
       if (saved && typeof saved === 'object') {
         const merged = { ...defaults };
-        Object.keys(defaults).forEach(k => { if (typeof saved[k] === 'string') merged[k] = saved[k]; });
+        Object.keys(defaults).forEach(k => { if (typeof saved[k] === typeof defaults[k]) merged[k] = saved[k]; });
         if (merged.mode !== 'priced') merged.mode = 'unpriced';
         return merged;
       }
     } catch (e) { /* إعدادات تالفة: نعود للافتراضي */ }
     return defaults;
+  },
+
+  // أرقام البند الموحدة للكراسة (إجمالي البند = المحفوظ أو الكمية × السعر) مقرّبة لخانتين لتفادي أخطاء الفاصلة العائمة
+  tenderItemTotals(b) {
+    const qty = Number(b.contract_qty) || 0;
+    const rate = Number(b.unit_rate) || 0;
+    const total = Math.round((Number(b.total_amount) || (qty * rate)) * 100) / 100;
+    return { qty, rate, total };
+  },
+
+  readTenderBoqForm() {
+    return {
+      title: document.getElementById('tenderBoqTitle').value.trim(),
+      mode: document.querySelector('input[name="tenderBoqPriceMode"]:checked')?.value === 'priced' ? 'priced' : 'unpriced',
+      groupByCategory: !!document.getElementById('tenderBoqGroupByCategory')?.checked,
+      conditions: document.getElementById('tenderBoqConditions').value.replace(/\r\n?/g, '\n').trim(),
+      bidder: document.getElementById('tenderBoqBidder').value.trim(),
+      period: document.getElementById('tenderBoqPeriod').value.trim(),
+      payment: document.getElementById('tenderBoqPayment').value.trim()
+    };
+  },
+
+  // ملخص حيّ داخل النافذة: عدد البنود والأقسام والإجمالي، وتنبيه للبنود بلا سعر في الوضع المسعّر
+  updateTenderBoqSummary() {
+    const box = document.getElementById('tenderBoqSummary');
+    if (!box || !this.data) return;
+    const items = this.data.boq || [];
+    const curr = this.data.project?.currency || 'ر.ي';
+    const s = this.readTenderBoqForm();
+    const sections = new Set(items.map(b => (b.category || '').trim() || 'بنود عامة')).size;
+    let total = 0, unpricedCount = 0, zeroQty = 0;
+    items.forEach(b => {
+      const t = this.tenderItemTotals(b);
+      total += t.total;
+      if (!(t.rate > 0)) unpricedCount++;
+      if (!(t.qty > 0)) zeroQty++;
+    });
+    const warnings = [];
+    if (s.mode === 'priced' && unpricedCount) warnings.push(`⚠️ ${unpricedCount} بند بدون سعر وحدة — ستظهر قيمته صفراً في الكراسة المسعّرة.`);
+    if (zeroQty) warnings.push(`⚠️ ${zeroQty} بند بكمية صفرية.`);
+    box.innerHTML = `
+      <div class="tender-summary-stats">
+        <span>البنود: <strong>${items.length}</strong></span>
+        ${s.groupByCategory ? `<span>الأقسام: <strong>${sections}</strong></span>` : ''}
+        <span>المرجع: <strong>${this.escapeHtml(`TND-${this.data.project?.code || this.data.project?.id || 'PRJ'}`)}</strong></span>
+        ${s.mode === 'priced' ? `<span>الإجمالي: <strong>${App.formatNumber(Math.round(total * 100) / 100)} ${this.escapeHtml(curr)}</strong></span>` : '<span>الأسعار: <strong>فارغة للمقاول</strong></span>'}
+      </div>
+      ${warnings.map(w => `<div class="tender-summary-warn">${this.escapeHtml(w)}</div>`).join('')}`;
   },
 
   openTenderBoqModal() {
@@ -849,23 +897,31 @@ const ProjectHub = {
     document.getElementById('tenderBoqBidder').value = s.bidder;
     document.getElementById('tenderBoqPeriod').value = s.period;
     document.getElementById('tenderBoqPayment').value = s.payment;
+    const groupBox = document.getElementById('tenderBoqGroupByCategory');
+    if (groupBox) groupBox.checked = !!s.groupByCategory;
+    this.updateTenderBoqSummary();
     App.openModal('tenderBoqModal');
+    // إعادة النافذة لأعلى وتركيز أول حقل ليبدأ المستخدم مباشرة
+    const body = document.querySelector('#tenderBoqModal .tender-form-body');
+    if (body) body.scrollTop = 0;
+    setTimeout(() => document.getElementById('tenderBoqTitle')?.focus(), 50);
   },
 
   resetTenderBoqConditions() {
     document.getElementById('tenderBoqConditions').value = this.TENDER_DEFAULT_CONDITIONS;
   },
 
-  submitTenderBoqForm(e) {
+  async submitTenderBoqForm(e) {
     if (e) e.preventDefault();
-    const settings = {
-      title: document.getElementById('tenderBoqTitle').value.trim(),
-      mode: document.querySelector('input[name="tenderBoqPriceMode"]:checked')?.value === 'priced' ? 'priced' : 'unpriced',
-      conditions: document.getElementById('tenderBoqConditions').value,
-      bidder: document.getElementById('tenderBoqBidder').value.trim(),
-      period: document.getElementById('tenderBoqPeriod').value.trim(),
-      payment: document.getElementById('tenderBoqPayment').value.trim()
-    };
+    const settings = this.readTenderBoqForm();
+    if (settings.mode === 'priced') {
+      const missing = (this.data?.boq || []).filter(b => !(this.tenderItemTotals(b).rate > 0)).length;
+      if (missing) {
+        const msg = `يوجد ${missing} بند بدون سعر وحدة، وستظهر قيمته صفراً في الكراسة المسعّرة.\nهل تريد المتابعة بالطباعة؟`;
+        const ok = (typeof UIDialog !== 'undefined' && UIDialog.confirm) ? await UIDialog.confirm(msg) : window.confirm(msg);
+        if (!ok) return;
+      }
+    }
     try { localStorage.setItem(this.tenderStorageKey(), JSON.stringify(settings)); } catch (err) { /* التخزين ممتلئ أو معطل: نطبع دون حفظ */ }
     App.closeModal('tenderBoqModal');
     this.printTenderBoq(settings);
@@ -907,14 +963,14 @@ const ProjectHub = {
       : `<div style="text-align:center; font-size:0.75rem; color:#64748b; margin-top:16px;">${esc(cfg.footer_notes || '')}</div>`;
 
     let grandTotal = 0;
-    const rows = items.map((b, idx) => {
-      const qty = Number(b.contract_qty) || 0;
-      const rate = Number(b.unit_rate) || 0;
-      const total = Number(b.total_amount) || (qty * rate);
+    let serial = 0;
+    const itemRow = (b) => {
+      const { qty, rate, total } = this.tenderItemTotals(b);
+      serial++;
       grandTotal += total;
       return `
         <tr>
-          <td class="t-center t-strong">${esc(b.item_no || (idx + 1))}</td>
+          <td class="t-center t-strong">${esc(b.item_no || serial)}</td>
           <td class="tender-desc-cell">${this.formatBoqDescriptionHtml(b.description)}</td>
           <td class="t-center">${esc(b.unit || '-')}</td>
           <td class="t-center t-strong">${App.formatNumber(qty)}</td>
@@ -922,7 +978,36 @@ const ProjectHub = {
           <td class="t-num ${priced ? 't-strong' : 'tender-fill-cell'}">${priced ? App.formatNumber(total) : ''}</td>
           <td class="tender-notes-cell">${esc(b.notes || '')}</td>
         </tr>`;
-    }).join('');
+    };
+
+    let rows;
+    if (s.groupByCategory) {
+      // أقسام حسب التصنيف بترتيب أول ظهور، مع عنوان القسم ومجموعه الفرعي
+      const groups = new Map();
+      items.forEach(b => {
+        const key = (b.category || '').trim() || 'بنود عامة';
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(b);
+      });
+      let sectionNo = 0;
+      rows = Array.from(groups.entries()).map(([cat, list]) => {
+        sectionNo++;
+        const before = grandTotal;
+        const body = list.map(itemRow).join('');
+        const subtotal = Math.round((grandTotal - before) * 100) / 100;
+        return `
+        <tr class="tender-section-row"><td colspan="7">القسم ${sectionNo}: ${esc(cat)}</td></tr>
+        ${body}
+        <tr class="tender-subtotal-row">
+          <td colspan="5" class="t-left">مجموع القسم ${sectionNo}: ${esc(cat)}</td>
+          <td class="t-num ${priced ? '' : 'tender-fill-cell'}">${priced ? App.formatNumber(subtotal) : ''}</td>
+          <td></td>
+        </tr>`;
+      }).join('');
+    } else {
+      rows = items.map(itemRow).join('');
+    }
+    grandTotal = Math.round(grandTotal * 100) / 100;
 
     const conditions = String(s.conditions || '').trim();
     const conditionsHtml = conditions ? `
@@ -965,12 +1050,12 @@ const ProjectHub = {
             <thead>
               <tr>
                 <th style="width: 6%;">م</th>
-                <th style="width: 40%;">بيان العمل ومواصفاتها</th>
+                <th style="width: 37%;">بيان العمل ومواصفاتها</th>
                 <th style="width: 7%;">الوحدة</th>
                 <th style="width: 8%;">الكمية</th>
-                <th style="width: 12%;">سعر الوحدة (${esc(curr)})</th>
-                <th style="width: 14%;">الإجمالي (${esc(curr)})</th>
-                <th style="width: 13%;">ملاحظات</th>
+                <th style="width: 13%;">سعر الوحدة<small class="tender-th-curr">(${esc(curr)})</small></th>
+                <th style="width: 15%;">الإجمالي<small class="tender-th-curr">(${esc(curr)})</small></th>
+                <th style="width: 14%;">ملاحظات</th>
               </tr>
             </thead>
             <tbody>
