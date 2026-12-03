@@ -1,0 +1,12 @@
+{
+  "staging": {
+    "label": "تجريبي (Staging)",
+    "appName": "رواسي عدن - تجريبي",
+    "serverUrl": "https://rawasi-aden-staging.up.railway.app/client-app/index.html"
+  },
+  "production": {
+    "label": "رسمي (Production)",
+    "appName": "رواسي عدن - بوابة العملاء",
+    "serverUrl": "https://rawasi-aden-production.up.railway.app/client-app/index.html"
+  }
+}

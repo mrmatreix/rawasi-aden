@@ -50,8 +50,8 @@ const ClientApp = {
     if (!navContainer) return;
 
     const tabs = [
-      { id: 'dashboard', label: 'الرئيسية', icon: 'fa-gauge-high', url: 'dashboard.html' },
-      { id: 'projects', label: 'المشاريع', icon: 'fa-city', url: 'projects.html' },
+      { id: 'projects', label: 'مشاريعي', icon: 'fa-city', url: 'projects.html' },
+      { id: 'dashboard', label: 'الملخص', icon: 'fa-gauge-high', url: 'dashboard.html' },
       { id: 'invoices', label: 'المستخلصات', icon: 'fa-file-invoice-dollar', url: 'invoices.html' },
       { id: 'payments', label: 'الدفعات', icon: 'fa-money-bill-wave', url: 'payments.html' },
       { id: 'messages', label: 'الرسائل', icon: 'fa-comments', url: 'messages.html' }

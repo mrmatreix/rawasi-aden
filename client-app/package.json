@@ -7,7 +7,10 @@
   "scripts": {
     "build": "node build_assets.js",
     "sync": "npx cap sync android",
-    "open:android": "npx cap open android"
+    "open:android": "npx cap open android",
+    "android:build": "node scripts/build-android.js",
+    "android:staging": "node scripts/build-android.js staging",
+    "android:production": "node scripts/build-android.js production"
   },
   "dependencies": {
     "@capacitor/android": "^9.0.0",

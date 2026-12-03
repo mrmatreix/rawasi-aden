@@ -490,7 +490,7 @@
       // إذا كان المستخدم مسجل مسبقاً ينتقل للوحة التحكم
       const isAuth = await ClientAuth.isAuthenticated();
       if (isAuth) {
-        window.location.href = 'dashboard.html';
+        window.location.href = 'projects.html';
       }
     });
 
@@ -590,7 +590,7 @@
           }
         } else {
           ClientApp.showToast('تم تسجيل الدخول بنجاح', 'success');
-          setTimeout(() => window.location.href = 'dashboard.html', 400);
+          setTimeout(() => window.location.href = 'projects.html', 400);
         }
       } catch (err) {
         showLoginError(err.message || 'فشل تسجيل الدخول: البريد غير مسجل أو كلمة المرور غير صحيحة');
@@ -668,7 +668,7 @@
       try {
         await ClientAuth.verifyOtp(otp, email);
         ClientApp.showToast('تم التحقق بنجاح، مرحباً بك!', 'success');
-        setTimeout(() => window.location.href = 'dashboard.html', 500);
+        setTimeout(() => window.location.href = 'projects.html', 500);
       } catch (err) {
         ClientApp.showToast(err.message || 'رمز التحقق غير صحيح', 'error');
         btn.disabled = false;
