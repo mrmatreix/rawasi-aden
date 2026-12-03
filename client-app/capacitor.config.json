@@ -2,7 +2,6 @@
   "appId": "com.rawasiaden.clientportal",
   "appName": "رواسي عدن - بوابة العملاء",
   "webDir": "www",
-  "bundledWebRuntime": false,
   "server": {
     "androidScheme": "https",
     "cleartext": true
@@ -14,14 +13,15 @@
       "backgroundColor": "#0F172A",
       "androidSplashResourceName": "splash",
       "androidScaleType": "CENTER_CROP",
-      "showSpinner": false
+      "showSpinner": false,
+      "launchFadeOutDuration": 200
     },
     "StatusBar": {
       "style": "DARK",
       "backgroundColor": "#0F172A"
     },
     "PushNotifications": {
-      "presentationOptions": ["badge", "sound", "alert"]
+      "presentationOptions": ["badge", "sound", "banner", "list"]
     }
   }
 }
