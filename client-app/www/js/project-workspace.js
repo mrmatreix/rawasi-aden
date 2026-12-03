@@ -345,7 +345,8 @@
       { label: 'إجمالي الأعمال', value: PW.num(b.gross_amount), num: true },
       { label: 'خصم الدفعة المقدمة', value: b.advance_deduction ? PW.num(b.advance_deduction) : null, num: true },
       { label: 'محتجز ضمان الأعمال', value: b.retention_deduction ? PW.num(b.retention_deduction) : null, num: true },
-      { label: 'خصومات أخرى', value: b.deduction ? PW.num(b.deduction) : null, num: true },
+      // حقل deduction في المستخلص = مجموع كل الخصومات؛ "أخرى" هي ما يزيد عن الدفعة المقدمة والمحتجز
+      { label: 'خصومات أخرى', value: (() => { const o = (Number(b.deduction) || 0) - (Number(b.advance_deduction) || 0) - (Number(b.retention_deduction) || 0); return o > 0.005 ? PW.num(o) : null; })(), num: true },
       { label: 'صافي المستخلص', value: PW.num(b.net_amount), num: true },
       { label: 'المدفوع منه', value: PW.num(b.paid_amount), num: true },
       { label: 'المتبقي', value: PW.num(b.remaining_amount), num: true },
