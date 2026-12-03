@@ -314,6 +314,12 @@
     }
   }
 
+  // أنواع سندات القبض كما تُخزَّن في النظام → نص مفهوم للعميل
+  const PAYMENT_CATEGORIES = {
+    general: 'دفعة عامة', advance_payment: 'دفعة مقدمة', bill_collection: 'سداد مستخلص',
+    retention_release: 'إفراج عن محتجز الضمان', final_settlement: 'تسوية ختامية'
+  };
+
   function openPayment(id) {
     const p = (WS.payments || []).find(x => String(x.id) === String(id));
     if (!p) return;
@@ -323,7 +329,7 @@
       { label: 'طريقة الدفع', value: p.payment_method },
       { label: 'البنك', value: p.bank_name },
       { label: 'رقم الشيك', value: p.check_no, num: true },
-      { label: 'التصنيف', value: p.receipt_category },
+      { label: 'التصنيف', value: PAYMENT_CATEGORIES[p.receipt_category] || p.receipt_category },
       { label: 'ملاحظات', value: p.notes, wide: true }
     ]));
   }

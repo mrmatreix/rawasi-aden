@@ -1017,7 +1017,7 @@ router.get('/projects', async (req, res) => {
         pc.duration_days,
         (SELECT COUNT(id) FROM bills WHERE project_id = p.id) AS bills_count
       FROM projects p
-      LEFT JOIN project_contracts pc ON pc.project_id = p.id
+      LEFT JOIN project_contracts pc ON pc.id = (SELECT MAX(id) FROM project_contracts WHERE project_id = p.id)
       WHERE p.client_id = ?
     `;
     const params = [clientId];
@@ -1088,7 +1088,7 @@ router.get('/projects/:id', async (req, res) => {
         pc.retention_pct,
         pc.notes AS contract_notes
       FROM projects p
-      LEFT JOIN project_contracts pc ON pc.project_id = p.id
+      LEFT JOIN project_contracts pc ON pc.id = (SELECT MAX(id) FROM project_contracts WHERE project_id = p.id)
       WHERE p.id = ? AND p.client_id = ?
     `, [projectId, clientId]);
 
