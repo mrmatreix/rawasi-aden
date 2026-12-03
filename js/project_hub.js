@@ -2403,6 +2403,13 @@ const ProjectHub = {
     };
 
     try {
+      payload.attachments = await this.readIpcFiles(document.getElementById('ipcModalFiles'));
+    } catch (err) {
+      App.showToast(err.message, 'error');
+      return;
+    }
+
+    try {
       const res = await fetch(`/api/project-hub/${this.currentProjectId}/invoices`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2411,8 +2418,11 @@ const ProjectHub = {
       const json = await res.json();
 
       if (json.success) {
-        App.showToast('تم إصدار واعتماد شهادة المستخلص بنجاح ومزامنة جدول الكميات 📑', 'success');
+        const attached = json.data?.attachments?.length || 0;
+        App.showToast(`تم إصدار واعتماد شهادة المستخلص بنجاح${attached ? ` مع ${attached} ملف مرفق` : ''} 📑`, 'success');
         App.closeModal('newIpcModal');
+        const filesInput = document.getElementById('ipcModalFiles');
+        if (filesInput) { filesInput.value = ''; this.onIpcFilesChange(); }
         await this.loadProjectData();
       } else {
         App.showToast(json.message || 'فشل في حفظ المستخلص', 'error');
@@ -2420,6 +2430,84 @@ const ProjectHub = {
     } catch (err) {
       console.error('Error submitting IPC:', err);
       App.showToast('حدث خطأ أثناء حفظ المستخلص', 'error');
+    }
+  },
+
+  // =========================================================================
+  // ملف المستخلص المرفق (PDF / Excel / صورة)
+  // =========================================================================
+  IPC_FILE_TYPES: ['pdf', 'xlsx', 'png', 'jpg', 'jpeg'],
+
+  onIpcFilesChange() {
+    const input = document.getElementById('ipcModalFiles');
+    const list = document.getElementById('ipcModalFilesList');
+    if (!input || !list) return;
+    const files = [...(input.files || [])];
+    list.innerHTML = files.map(f => {
+      const ext = f.name.split('.').pop().toLowerCase();
+      const bad = !this.IPC_FILE_TYPES.includes(ext) || f.size > 10 * 1024 * 1024;
+      return `<div style="color:${bad ? 'var(--accent-red)' : 'inherit'}">${ext === 'pdf' ? '📕' : ext === 'xlsx' ? '📗' : '🖼️'} ${this.boqEsc(f.name)} — ${(f.size / 1024).toFixed(0)} KB${bad ? ' (نوع أو حجم غير مسموح)' : ''}</div>`;
+    }).join('');
+  },
+
+  async readIpcFiles(input) {
+    const files = [...(input?.files || [])];
+    if (files.length > 10) throw new Error('الحد الأقصى 10 ملفات للمستخلص');
+    const out = [];
+    for (const f of files) {
+      const ext = f.name.split('.').pop().toLowerCase();
+      if (!this.IPC_FILE_TYPES.includes(ext)) throw new Error(`نوع الملف غير مسموح: ${f.name} (المسموح PDF وExcel .xlsx والصور)`);
+      if (f.size > 10 * 1024 * 1024) throw new Error(`الملف أكبر من 10 ميجابايت: ${f.name}`);
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+        reader.onerror = () => reject(new Error(`تعذر قراءة الملف: ${f.name}`));
+        reader.readAsDataURL(f);
+      });
+      out.push({ name: f.name, content_base64: base64 });
+    }
+    return out;
+  },
+
+  renderIpcAttachments(inv) {
+    const box = document.getElementById('ipcDetailsAttachments');
+    if (!box) return;
+    const files = inv.attachments || [];
+    const icon = f => /pdf/.test(f.mime_type) ? '📕' : /sheet/.test(f.mime_type) ? '📗' : '🖼️';
+    box.innerHTML = `
+      <div style="border: 1px solid var(--border-light); border-radius: var(--radius-sm); padding: 10px 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 6px;">
+          <strong style="color: var(--text-gold);">📎 ملفات المستخلص المرفقة (${files.length})</strong>
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer; margin:0;">+ إرفاق ملف
+            <input type="file" multiple accept=".pdf,.xlsx,.png,.jpg,.jpeg" style="display:none" onchange="ProjectHub.addIpcAttachment(${inv.id}, this)">
+          </label>
+        </div>
+        ${files.length ? files.map(f => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding: 4px 0; border-top: 1px dashed var(--border-light);">
+            <span>${icon(f)} ${this.boqEsc(f.file_name)} <small style="color: var(--text-secondary);">${(Number(f.size_bytes) / 1024).toFixed(0)} KB</small></span>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="ProjectHub.downloadIpcAttachment(${inv.id}, ${f.id}, this)" data-name="${this.boqEsc(f.file_name)}">⬇️ تنزيل</button>
+          </div>`).join('') : '<small style="color: var(--text-secondary);">لا توجد ملفات مرفقة. أرفق النسخة الموقعة PDF أو كشف الحصر Excel ليظهر للعميل مع المستخلص.</small>'}
+      </div>`;
+  },
+
+  downloadIpcAttachment(invoiceId, docId, btn) {
+    this.downloadBlobFile(`/api/project-hub/${this.currentProjectId}/invoices/${invoiceId}/attachments/${docId}`, btn?.dataset?.name || 'مستخلص');
+  },
+
+  async addIpcAttachment(invoiceId, input) {
+    try {
+      const attachments = await this.readIpcFiles(input);
+      if (!attachments.length) return;
+      const res = await fetch(`/api/project-hub/${this.currentProjectId}/invoices/${invoiceId}/attachments`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attachments })
+      });
+      const json = await res.json();
+      App.showToast(json.message || (json.success ? 'تم الإرفاق' : 'تعذر الإرفاق'), json.success ? 'success' : 'error');
+      if (json.success) this.renderIpcAttachments({ id: invoiceId, attachments: json.data });
+    } catch (err) {
+      App.showToast(err.message || 'تعذر إرفاق الملف', 'error');
+    } finally {
+      input.value = '';
     }
   },
 
@@ -2443,6 +2531,7 @@ const ProjectHub = {
 
       document.getElementById('ipcDetailsPrintBtn').dataset.id = inv.id;
       document.getElementById('ipcDetailsExcelBtn').dataset.id = inv.id;
+      this.renderIpcAttachments(inv);
 
       let itemsHtml = '';
       if (items.length > 0) {

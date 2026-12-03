@@ -8781,6 +8781,15 @@
           <input type="text" id="ipcModalNotes" class="form-control" placeholder="معتمد من المهندس المشرف ومطابق للمواصفات ونسب الإنجاز الميدانية...">
         </div>
 
+        <!-- إرفاق ملف المستخلص: النسخة الموقعة PDF أو كشف الحصر Excel، ويظهر للعميل مع المستخلص -->
+        <div class="form-group">
+          <label for="ipcModalFiles">📎 إرفاق ملف المستخلص <small style="color: var(--text-secondary);">(PDF أو Excel أو صورة — حتى 10 ميجابايت للملف)</small></label>
+          <input type="file" id="ipcModalFiles" class="form-control" multiple
+                 accept=".pdf,.xlsx,.png,.jpg,.jpeg,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,image/png,image/jpeg"
+                 onchange="ProjectHub.onIpcFilesChange()">
+          <div id="ipcModalFilesList" style="margin-top: 6px; font-size: 0.78rem; color: var(--text-secondary);"></div>
+        </div>
+
         <div class="modal-footer">
           <button type="submit" class="btn btn-primary">إصدار واعتماد المستخلص 📑</button>
           <button type="button" class="btn btn-secondary" onclick="App.closeModal('newIpcModal')">إلغاء</button>
@@ -8805,6 +8814,8 @@
 
       <div style="padding: 10px 0;">
         <div id="ipcDetailsContent"></div>
+        <!-- ملفات المستخلص المرفقة (PDF / Excel) -->
+        <div id="ipcDetailsAttachments" style="margin-top: 12px;"></div>
       </div>
 
       <div class="modal-footer" style="display: flex; justify-content: space-between; align-items: center;">

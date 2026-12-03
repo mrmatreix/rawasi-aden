@@ -1353,6 +1353,21 @@ router.get('/projects/:id/workspace', async (req, res) => {
       ORDER BY date DESC, id DESC
     `, [projectId, clientId], 'invoices');
 
+    // ملفات المستخلص (PDF / Excel) المرفقة عند إصداره، مربوطة بالمستخلص برقمه داخل المشروع
+    if (invoices && invoices.length) {
+      const files = await optionalQuery(`
+        SELECT d.id, d.file_name, d.mime_type, d.size_bytes, pi.invoice_no
+        FROM supporting_documents d
+        JOIN project_invoices pi ON pi.id = d.entity_id AND d.entity_type = 'project_invoice'
+        WHERE pi.project_id = ?
+        ORDER BY d.id
+      `, [projectId], 'invoice-attachments');
+      invoices.forEach(b => {
+        b.attachments = files.filter(f => f.invoice_no === b.bill_no)
+          .map(({ id, file_name, mime_type, size_bytes }) => ({ id, file_name, mime_type, size_bytes }));
+      });
+    }
+
     const payments = !perms.can_view_payments ? null : await optionalQuery(`
       SELECT id, receipt_no, date, amount, currency, payment_method, bank_name, check_no, receipt_category, notes
       FROM payments
@@ -1543,6 +1558,34 @@ router.get('/invoices', async (req, res) => {
   } catch (err) {
     console.error('Client Invoices Error:', err);
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب سجل المستخلصات' });
+  }
+});
+
+/**
+ * GET /api/client-portal/invoices/:id/attachments/:docId
+ * تنزيل ملف المستخلص المرفق (PDF / Excel) لمستخلص يتبع العميل وله صلاحية عرض المستخلصات
+ */
+router.get('/invoices/:id/attachments/:docId', async (req, res) => {
+  try {
+    const bill = await db.get('SELECT id, bill_no, project_id FROM bills WHERE id = ? AND client_id = ?', [parseInt(req.params.id, 10), req.clientUser.client_id]);
+    if (!bill || !req.clientUser.hasPermission(bill.project_id, 'can_view_invoices')) {
+      return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    }
+    const doc = await db.get(`
+      SELECT d.* FROM supporting_documents d
+      JOIN project_invoices pi ON pi.id = d.entity_id AND d.entity_type = 'project_invoice'
+      WHERE d.id = ? AND pi.project_id = ? AND pi.invoice_no = ?
+    `, [parseInt(req.params.docId, 10), bill.project_id, bill.bill_no]);
+    if (!doc) return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    await logClientAudit(req, 'CLIENT_DOWNLOAD_INVOICE_FILE', 'bills', bill.id, { file: doc.file_name });
+    res.set('Content-Type', doc.mime_type);
+    res.set('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    console.error('Client invoice attachment error:', err);
+    res.status(500).json({ success: false, message: 'تعذر تنزيل الملف' });
   }
 });
 

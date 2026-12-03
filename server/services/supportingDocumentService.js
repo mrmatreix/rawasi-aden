@@ -34,7 +34,7 @@ function validateDocuments(files) {
 }
 
 async function saveDocuments(db, kind, id, files) {
-  if (!['expense', 'payment', 'journal'].includes(kind)) throw invalid('نوع المستند غير صالح');
+  if (!['expense', 'payment', 'journal', 'project_invoice'].includes(kind)) throw invalid('نوع المستند غير صالح');
   const docs = validateDocuments(files);
   if (!docs.length) return;
   const count = await db.get('SELECT COUNT(*) AS count, COALESCE(SUM(size_bytes), 0) AS size FROM supporting_documents WHERE entity_type = ? AND entity_id = ?', [kind, id]);

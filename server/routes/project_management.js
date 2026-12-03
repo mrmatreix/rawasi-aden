@@ -1787,6 +1787,41 @@ router.get('/:projectId/invoices/prepare-from-boq', async (req, res) => {
 });
 
 // استعراض مستخلص فردي كامل بالتفاصيل
+// ملفات المستخلص المرفقة (PDF / Excel): تُحفظ في supporting_documents بنوع project_invoice
+async function invoiceAttachments(invoiceId) {
+  return query(`SELECT id, file_name, mime_type, size_bytes, created_at FROM supporting_documents
+    WHERE entity_type = 'project_invoice' AND entity_id = ? ORDER BY id`, [invoiceId]);
+}
+
+router.get('/:projectId/invoices/:id/attachments/:docId', async (req, res) => {
+  try {
+    const invoice = await get('SELECT id FROM project_invoices WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!invoice) return res.status(404).json({ success: false, message: 'المستخلص غير موجود' });
+    const doc = await get(`SELECT * FROM supporting_documents WHERE id = ? AND entity_type = 'project_invoice' AND entity_id = ?`, [req.params.docId, invoice.id]);
+    if (!doc) return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    res.set('Content-Type', doc.mime_type);
+    res.set('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'تعذر تنزيل ملف المستخلص' });
+  }
+});
+
+// إرفاق ملف لمستخلص صادر مسبقاً (مثلاً النسخة الموقعة من الاستشاري)
+router.post('/:projectId/invoices/:id/attachments', async (req, res) => {
+  try {
+    const invoice = await get('SELECT id FROM project_invoices WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!invoice) return res.status(404).json({ success: false, message: 'المستخلص غير موجود' });
+    const { saveDocuments } = require('../services/supportingDocumentService');
+    await saveDocuments({ get, run }, 'project_invoice', invoice.id, req.body.attachments);
+    res.json({ success: true, message: 'تم إرفاق الملف بالمستخلص', data: await invoiceAttachments(invoice.id) });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'تعذر إرفاق الملف' });
+  }
+});
+
 router.get('/:projectId/invoices/:id', async (req, res) => {
   try {
     const { projectId, id } = req.params;
@@ -1816,7 +1851,8 @@ router.get('/:projectId/invoices/:id', async (req, res) => {
         items,
         tafqeet: tafqeetText,
         project,
-        contract
+        contract,
+        attachments: await invoiceAttachments(invoice.id)
       }
     });
   } catch (err) {
@@ -1846,6 +1882,10 @@ router.post('/:projectId/invoices', async (req, res) => {
     const calculatedNet = net_amount !== undefined ? Number(net_amount) : Math.max(0, gross - deductions);
 
     const itemsJson = items && Array.isArray(items) && items.length > 0 ? JSON.stringify(items) : null;
+
+    // ملف المستخلص المرفق (PDF / Excel / صورة): يُفحص قبل إنشاء أي سجل حتى لا يبقى مستخلص بمرفق مرفوض
+    const { validateDocuments, saveDocuments } = require('../services/supportingDocumentService');
+    try { validateDocuments(req.body.attachments); } catch (e) { return res.status(400).json({ success: false, message: e.message }); }
 
     const result = await run(`
       INSERT INTO project_invoices (
@@ -1905,7 +1945,12 @@ router.post('/:projectId/invoices', async (req, res) => {
       await clientChainService.syncClientBalances(effectiveClientId);
     }
 
+    if (Array.isArray(req.body.attachments) && req.body.attachments.length) {
+      await saveDocuments({ get, run }, 'project_invoice', Number(result.lastInsertRowid), req.body.attachments);
+    }
+
     const created = await get('SELECT * FROM project_invoices WHERE id = ?', [result.lastInsertRowid]);
+    created.attachments = await invoiceAttachments(created.id);
     res.json({ success: true, message: 'تم إصدار واعتماد شهادة المستخلص بنجاح 📑', data: created });
   } catch (err) {
     console.error('Error creating project invoice:', err);
@@ -2023,7 +2068,9 @@ router.get('/:projectId/invoices/:id/export-excel', async (req, res) => {
 
 router.delete('/:projectId/invoices/:id', async (req, res) => {
   try {
+    const existing = await get('SELECT id FROM project_invoices WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
     await run('DELETE FROM project_invoices WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (existing) await run("DELETE FROM supporting_documents WHERE entity_type = 'project_invoice' AND entity_id = ?", [existing.id]);
     res.json({ success: true, message: 'تم حذف المستخلص بنجاح' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });

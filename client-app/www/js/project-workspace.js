@@ -313,7 +313,7 @@
     return `<button type="button" class="pw-row" data-open="invoice" data-id="${b.id}">
       <span class="pw-row__icon"><i class="fa-solid fa-file-invoice-dollar"></i></span>
       <span class="pw-row__body"><span class="pw-row__title">${PW.esc(b.bill_no || 'مستخلص')}</span>
-        <span class="pw-row__sub">${PW.date(b.date)} ${approvalTag(b)}</span></span>
+        <span class="pw-row__sub">${PW.date(b.date)} ${approvalTag(b)}${(b.attachments || []).length ? ' <i class="fa-solid fa-paperclip" title="مرفق ملف المستخلص"></i>' : ''}</span></span>
       <span class="pw-row__end"><b>${PW.num(b.net_amount)}</b><span>ر.ي</span></span>
     </button>`;
   }
@@ -351,13 +351,47 @@
       { label: 'المتبقي', value: PW.num(b.remaining_amount), num: true },
       { label: 'تاريخ اعتمادك', value: b.client_approved_at ? PW.date(b.client_approved_at) : null, num: true },
       { label: 'ملاحظاتك', value: b.client_approval_notes, wide: true }
-    ]) + (canApprove ? `
+    ]) + invoiceFilesHtml(b) + (canApprove ? `
       <label for="approvalNotes">ملاحظات (اختياري)</label>
       <textarea id="approvalNotes" rows="3" placeholder="اكتب ملاحظاتك على المستخلص"></textarea>
       <div class="pw-actions">
         <button type="button" class="pw-btn primary" data-decide="approved" data-id="${b.id}"><i class="fa-solid fa-check"></i> اعتماد</button>
         <button type="button" class="pw-btn danger" data-decide="rejected" data-id="${b.id}"><i class="fa-solid fa-xmark"></i> رفض</button>
       </div>` : ''));
+  }
+
+  // ملفات المستخلص المرفقة (PDF / Excel) مع زر تنزيل
+  function invoiceFilesHtml(b) {
+    const files = b.attachments || [];
+    if (!files.length) return '';
+    const icon = f => /pdf/.test(f.mime_type) ? 'fa-file-pdf' : /sheet/.test(f.mime_type) ? 'fa-file-excel' : 'fa-file-image';
+    return `<h3 style="color:#fff;font-size:.92rem;margin:4px 0 8px"><i class="fa-solid fa-paperclip" style="color:var(--gold)"></i> ملفات المستخلص</h3>
+      ${files.map(f => `<button type="button" class="pw-row" data-file="${f.id}" data-bill="${b.id}" data-name="${PW.esc(f.file_name)}">
+        <span class="pw-row__icon ${/pdf/.test(f.mime_type) ? 'is-red' : ''}"><i class="fa-solid ${icon(f)}"></i></span>
+        <span class="pw-row__body"><span class="pw-row__title">${PW.esc(f.file_name)}</span><span class="pw-row__sub">${PW.num(Number(f.size_bytes) / 1024)} KB</span></span>
+        <span class="pw-row__end"><i class="fa-solid fa-download"></i></span>
+      </button>`).join('')}`;
+  }
+
+  async function downloadInvoiceFile(btn) {
+    btn.disabled = true;
+    try {
+      const token = await window.SecureStorage.get('token');
+      const res = await fetch(`${ClientAPI.getBaseUrl()}/api/client-portal/invoices/${encodeURIComponent(btn.dataset.bill)}/attachments/${encodeURIComponent(btn.dataset.file)}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('تعذر تنزيل الملف');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = btn.dataset.name || 'مستخلص'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      ClientApp.showToast('تم تنزيل الملف', 'success');
+    } catch (err) {
+      ClientApp.showToast(err.message || 'تعذر تنزيل الملف', 'error');
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   async function decideInvoice(id, decision, btn) {
@@ -676,8 +710,9 @@
 
   // تفويض الأحداث: كل الأزرار تعمل بعد إعادة الرسم دون ربط جديد
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send]');
+    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file]');
     if (!t) return;
+    if (t.dataset.file) { downloadInvoiceFile(t); return; }
     if (t.dataset.chip) {
       ui[t.dataset.chip] = t.dataset.value;
       if (t.dataset.chip === 'documents') ui.docFolder = null;
