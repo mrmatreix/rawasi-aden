@@ -1321,6 +1321,28 @@ router.get('/projects/:id/workspace', async (req, res) => {
       };
     }
 
+    // ---- بنود الأعمال: نسبة إنجاز وحالة كل بند (الكميات المعتمدة فقط؛ ما ينتظر الاعتماد لا يظهر للعميل) ----
+    let workItems = null;
+    if (perms.can_view_progress) {
+      const BoqProgress = require('../services/boqProgressService');
+      const rows = await optionalQuery(`
+        SELECT id, item_no, description, category, unit, contract_qty, executed_qty, unit_rate, total_amount,
+               planned_start, planned_finish, hold_reason, completion_confirmed_at, last_progress_at
+        FROM project_boq WHERE project_id = ? ORDER BY id
+      `, [projectId], 'work-items');
+      const summary = BoqProgress.summarize(rows);
+      workItems = {
+        summary: { progress_pct: summary.progress_pct, items_count: summary.items_count, status_counts: summary.status_counts, categories: summary.categories },
+        items: rows.map(r => ({
+          id: r.id, item_no: r.item_no, description: r.description, category: r.category || 'أعمال عامة', unit: r.unit,
+          contract_qty: r.contract_qty, executed_qty: r.executed_qty,
+          progress_pct: BoqProgress.itemPct(r), status: BoqProgress.itemStatus(r),
+          planned_start: r.planned_start, planned_finish: r.planned_finish,
+          hold_reason: r.hold_reason || null, last_update: r.last_progress_at || null
+        }))
+      };
+    }
+
     // ---- المالية ----
     const invoices = !perms.can_view_invoices ? null : await optionalQuery(`
       SELECT id, bill_no, bill_type, date, gross_amount, deduction, advance_deduction,
@@ -1435,6 +1457,7 @@ router.get('/projects/:id/workspace', async (req, res) => {
       permissions: perms,
       progress,
       phases,
+      work_items: workItems,
       finance,
       contract,
       invoices,

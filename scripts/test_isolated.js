@@ -28,6 +28,7 @@ files.push('tests/integration/service_request_workflow.test.js');
 files.push('tests/integration/service_request_retention.test.js');
 files.push('tests/integration/guest_message_journey.test.js');
 files.push('tests/integration/client_project_workspace.test.js');
+files.push('tests/integration/boq_item_progress.test.js');
 files.push('tests/integration/supervisor_scope.test.js');
 files.push('tests/integration/global_search.test.js');
 files.push('tests/security/staff_login_lock.test.js');

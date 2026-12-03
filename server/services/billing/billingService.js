@@ -74,7 +74,8 @@ async function create(input, user) {
       Money.fromFils(m.gross), Money.fromFils(m.deduction), Money.fromFils(m.net), date, notes || '',
       Money.fromFils(m.gross), Money.fromFils(m.advance), Money.fromFils(m.retention), Money.fromFils(m.net), creatorId, who.name]);
     const id = Number(res.lastInsertRowid || res.insertId);
-    if (progress_percentage !== undefined && progress_percentage !== null) {
+    // نسبة المشروع المحسوبة من بنود الأعمال لا يستبدلها رقم يُكتب مع المستخلص
+    if (progress_percentage !== undefined && progress_percentage !== null && !(await require('../boqProgressService').isBoqDriven(project_id, tx))) {
       const newProg = Math.min(100, Math.max(0, parseFloat(progress_percentage) || 0));
       const old = await tx.get('SELECT progress_percentage FROM projects WHERE id = ?', [project_id]);
       const oldProg = old ? Number(old.progress_percentage) || 0 : 0;

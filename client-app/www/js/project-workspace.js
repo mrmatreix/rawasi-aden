@@ -9,8 +9,9 @@
   let lastRoute = null;
   const ui = {                 // حالة الشرائح داخل كل قسم
     phases: 'list', finance: 'summary', documents: 'all', docFolder: null, docQuery: '',
-    reports: 'weekly', messages: 'all', msgQuery: ''
+    reports: 'weekly', messages: 'all', msgQuery: '', wiStatus: 'all'
   };
+  let phasesTabChosen = false;   // اختار العميل تبويباً في المراحل بنفسه؟
 
   const SECTIONS = [
     { id: 'phases', label: 'المراحل', sub: 'التنفيذ والجدول الزمني', icon: 'fa-helmet-safety', perm: 'can_view_progress' },
@@ -124,10 +125,70 @@
   }
 
   // =================== المراحل ===================
+  // ألوان حالات البنود في التطبيق
+  const WI_STATUS_TAG = {
+    'مكتمل': 'green', 'جاري التنفيذ': 'gold', 'بانتظار الاستلام': 'blue', 'متأخر': 'red', 'متوقف': 'red', 'لم يبدأ': 'gray'
+  };
+
+  function renderWorkItems(chips) {
+    const wi = WS.work_items;
+    if (!wi || !wi.items.length) return chips + PW.empty('لم يُسجَّل جدول كميات لهذا المشروع بعد.', 'fa-table-list');
+    const counts = wi.summary.status_counts || {};
+    const order = ['جاري التنفيذ', 'متأخر', 'متوقف', 'بانتظار الاستلام', 'مكتمل', 'لم يبدأ'];
+    const filters = [['all', `الكل (${wi.items.length})`], ...order.filter(s => counts[s]).map(s => [s, `${s} (${counts[s]})`])];
+    if (!filters.some(f => f[0] === ui.wiStatus)) ui.wiStatus = 'all';
+    const list = wi.items.filter(i => ui.wiStatus === 'all' || i.status === ui.wiStatus);
+    const groups = new Map();
+    list.forEach(i => { if (!groups.has(i.category)) groups.set(i.category, []); groups.get(i.category).push(i); });
+    const catPct = Object.fromEntries((wi.summary.categories || []).map(c => [c.name, c.progress_pct]));
+    return chips + `
+      <div class="pw-card">
+        <h3><i class="fa-solid fa-list-check"></i> إنجاز بنود الأعمال <span class="count">(${wi.summary.items_count} بنداً)</span></h3>
+        <div class="pw-ratio"><span>إنجاز المشروع محسوباً من البنود</span><span class="pw-bar"><span style="width:${PW.clamp(wi.summary.progress_pct)}%"></span></span><b>${PW.pct(wi.summary.progress_pct)}</b></div>
+        <p class="pw-muted" style="margin-top:8px">كل بند يؤثر بحسب قيمته في العقد. تظهر هنا الكميات التي اعتمدها مدير المشروع فقط.</p>
+      </div>
+      ${chipBar('wiStatus', filters)}
+      ${list.length ? [...groups.entries()].map(([cat, items]) => `
+        <div class="pw-card">
+          <h3><i class="fa-solid fa-layer-group"></i> ${PW.esc(cat)} <span class="count">${PW.pct(catPct[cat])}</span></h3>
+          ${items.map(i => `
+            <button type="button" class="pw-row" data-open="workitem" data-id="${i.id}">
+              <span class="pw-row__body">
+                <span class="pw-row__title">${PW.esc(i.description)}</span>
+                <span class="pw-row__sub">${PW.esc(i.item_no)} · ${PW.num(i.executed_qty, 2)} من ${PW.num(i.contract_qty, 2)} ${PW.esc(i.unit || '')} <span class="pw-tag ${WI_STATUS_TAG[i.status] || 'gray'}">${PW.esc(i.status)}</span></span>
+                <span class="pw-bar thin ${i.progress_pct >= 100 ? 'green' : ''}" style="display:block;margin-top:6px"><span style="width:${PW.clamp(i.progress_pct)}%"></span></span>
+              </span>
+              <span class="pw-row__end"><b>${PW.pct(i.progress_pct)}</b></span>
+            </button>`).join('')}
+        </div>`).join('') : PW.empty('لا توجد بنود بهذه الحالة.', 'fa-filter')}`;
+  }
+
+  function openWorkItem(id) {
+    const i = ((WS.work_items || {}).items || []).find(x => String(x.id) === String(id));
+    if (!i) return;
+    PW.openSheet(PW.sheetHead(i.description, `بند ${i.item_no}`, 'fa-list-check') + PW.fields([
+      { label: 'نسبة الإنجاز', value: PW.pct(i.progress_pct), num: true },
+      { label: 'الحالة', value: i.status },
+      { label: 'الكمية المنفذة المعتمدة', value: `${PW.num(i.executed_qty, 2)} ${i.unit || ''}`, num: true },
+      { label: 'الكمية التعاقدية', value: `${PW.num(i.contract_qty, 2)} ${i.unit || ''}`, num: true },
+      { label: 'الفئة', value: i.category },
+      { label: 'آخر تحديث', value: i.last_update ? PW.date(i.last_update) : null, num: true },
+      { label: 'البداية المخططة', value: i.planned_start ? PW.date(i.planned_start) : null, num: true },
+      { label: 'النهاية المخططة', value: i.planned_finish ? PW.date(i.planned_finish) : null, num: true },
+      { label: 'سبب التوقف', value: i.hold_reason, wide: true }
+    ]) + (i.status === 'بانتظار الاستلام' ? '<p class="pw-muted">نُفذت كمية البند كاملة، ويصبح "مكتملاً" بعد اعتماد محضر الاستلام.</p>' : ''));
+  }
+
   function renderPhases() {
     const phases = WS.phases || [];
     const pr = WS.progress || {};
-    const chips = chipBar('phases', [['list', 'قائمة المراحل'], ['timeline', 'مخطط زمني']]);
+    const tabs = [['list', 'قائمة المراحل']];
+    if (WS.work_items) tabs.push(['items', 'بنود الأعمال']);
+    tabs.push(['timeline', 'مخطط زمني']);
+    // مشروع بلا مراحل مسجلة وله بنود: تُفتح بنود الأعمال مباشرة
+    if (!phasesTabChosen && !phases.length && WS.work_items && WS.work_items.items.length) ui.phases = 'items';
+    const chips = chipBar('phases', tabs);
+    if (ui.phases === 'items') return renderWorkItems(chips);
     const variance = pr.variance_pct;
     const overview = `
       <div class="pw-card pw-overview">
@@ -617,14 +678,19 @@
   document.addEventListener('click', e => {
     const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send]');
     if (!t) return;
-    if (t.dataset.chip) { ui[t.dataset.chip] = t.dataset.value; if (t.dataset.chip === 'documents') ui.docFolder = null; render(); return; }
+    if (t.dataset.chip) {
+      ui[t.dataset.chip] = t.dataset.value;
+      if (t.dataset.chip === 'documents') ui.docFolder = null;
+      if (t.dataset.chip === 'phases') phasesTabChosen = true;
+      render(); return;
+    }
     if (t.hasAttribute('data-folder-back')) { ui.docFolder = null; render(); return; }
     if (t.dataset.folder) { if (t.dataset.folder === 'contract') { openContract(); return; } ui.docFolder = t.dataset.folder; render(); return; }
     if (t.dataset.phase !== undefined) { openPhase(Number(t.dataset.phase)); return; }
     if (t.dataset.decide) { decideInvoice(t.dataset.id, t.dataset.decide, t); return; }
     if (t.hasAttribute('data-compose')) { openCompose(); return; }
     if (t.hasAttribute('data-send')) { sendMessage(t); return; }
-    const openers = { invoice: openInvoice, payment: openPayment, change: openChange, drawing: openDrawing, boq: openBoq, handover: openHandover, daily: openDaily, weekly: openWeekly, letter: openLetter, message: openMessage };
+    const openers = { invoice: openInvoice, payment: openPayment, change: openChange, drawing: openDrawing, boq: openBoq, handover: openHandover, daily: openDaily, weekly: openWeekly, letter: openLetter, message: openMessage, workitem: openWorkItem };
     const fn = openers[t.dataset.open];
     if (fn) fn(t.dataset.id);
   });

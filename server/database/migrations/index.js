@@ -228,6 +228,48 @@ const MIGRATIONS = [
         update.run(JSON.stringify(merged), u.id);
       }
     }
+  },
+  {
+    id: '0010_boq_item_progress',
+    description: 'BOQ item progress: planned dates, hold reason, completion confirmation; boq_progress_entries log (pending/approved/rejected) seeded from current executed_qty',
+    up(db) {
+      addColumns(db, 'project_boq', [['planned_start', 'DATE'], ['planned_finish', 'DATE'], ['hold_reason', 'TEXT'],
+        ['completion_confirmed_at', 'DATETIME'], ['completion_confirmed_by', 'TEXT'], ['handover_minute_id', 'INTEGER'],
+        ['last_progress_at', 'DATETIME']]);
+      db.exec(`CREATE TABLE IF NOT EXISTS boq_progress_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        boq_item_id INTEGER NOT NULL REFERENCES project_boq(id) ON DELETE CASCADE,
+        quantity REAL NOT NULL,
+        cumulative_after REAL,
+        entry_date DATE NOT NULL,
+        daily_report_id INTEGER,
+        source TEXT NOT NULL DEFAULT 'site',
+        notes TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+        entered_by INTEGER,
+        entered_by_name TEXT,
+        reviewed_by INTEGER,
+        reviewed_by_name TEXT,
+        reviewed_at DATETIME,
+        review_notes TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_boq_progress_item ON boq_progress_entries(boq_item_id, status);
+      CREATE INDEX IF NOT EXISTS idx_boq_progress_project ON boq_progress_entries(project_id, status);`);
+      // الكمية المنفذة المسجلة قبل هذا التغيير تصبح أول حركة معتمدة لكل بند، فلا يضيع شيء من التاريخ
+      const hasBoq = columns(db, 'project_boq').length > 0;
+      if (hasBoq) {
+        db.exec(`INSERT INTO boq_progress_entries (project_id, boq_item_id, quantity, cumulative_after, entry_date, source, notes, status, reviewed_by_name, reviewed_at)
+          SELECT b.project_id, b.id, b.executed_qty, b.executed_qty, DATE('now'), 'baseline', 'الكمية المنفذة المسجلة قبل تفعيل سجل الاعتماد', 'approved', 'النظام', CURRENT_TIMESTAMP
+          FROM project_boq b
+          WHERE COALESCE(b.executed_qty, 0) > 0
+            AND NOT EXISTS (SELECT 1 FROM boq_progress_entries e WHERE e.boq_item_id = b.id)`);
+        // البنود المسجلة "مكتمل" سابقاً تُعتبر مستلمة حتى لا يتغير ما يراه العميل يوم النشر
+        db.exec(`UPDATE project_boq SET completion_confirmed_at = CURRENT_TIMESTAMP, completion_confirmed_by = 'النظام'
+          WHERE status = 'مكتمل' AND completion_confirmed_at IS NULL`);
+      }
+    }
   }
 ];
 

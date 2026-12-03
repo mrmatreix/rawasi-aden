@@ -640,7 +640,11 @@ const ProjectHub = {
       if (b.category) categoriesSet.add(b.category);
     });
 
-    const progressPct = totalContractVal > 0 ? Math.min(100, Math.round((totalExecutedVal / totalContractVal) * 100)) : 0;
+    // النسبة من الخادم: موزونة بقيمة البنود، والبند المتجاوز لكميته يُحسب 100% فقط
+    const progressPct = this.data.boqSummary && this.data.boqSummary.progress_pct !== null && this.data.boqSummary.progress_pct !== undefined
+      ? this.data.boqSummary.progress_pct
+      : (totalContractVal > 0 ? Math.min(100, Math.round((totalExecutedVal / totalContractVal) * 100)) : 0);
+    this.renderBoqPending();
 
     // تحديث بطاقات الـ KPIs العلوية
     const kpiContract = document.getElementById('boqKpiContractVal');
@@ -696,7 +700,9 @@ const ProjectHub = {
       if (status) {
         if (status === 'overbilled') {
           if (!((Number(b.executed_qty) || 0) > (Number(b.contract_qty) || 0) && (Number(b.contract_qty) || 0) > 0)) return false;
-        } else if (b.status !== status) {
+        } else if (status === 'pending') {
+          if (!(Number(b.pending_qty) || 0)) return false;
+        } else if ((b.work_status || b.status) !== status) {
           return false;
         }
       }
@@ -750,8 +756,9 @@ const ProjectHub = {
           <td>
             <div style="display: flex; align-items: center; gap: 6px;">
               <strong style="color: var(--accent-green);">${App.formatNumber(eQty)}</strong>
-              <button class="btn btn-secondary btn-xs" style="border-radius: 4px;" onclick="ProjectHub.openQuickProgressModal(${b.id})" title="تحديث كمية الإنجاز المنفذة بالموقع">⚡</button>
+              <button class="btn btn-secondary btn-xs" style="border-radius: 4px;" onclick="ProjectHub.openQuickProgressModal(${b.id})" title="تسجيل كمية منفذة وإرسالها للاعتماد">⚡</button>
             </div>
+            ${Number(b.pending_qty) ? `<div style="font-size: 0.7rem; color: var(--color-info, #38bdf8); margin-top: 2px;" title="كمية مسجلة لم يعتمدها مدير المشروع بعد">⏳ ${Number(b.pending_qty) > 0 ? '+' : ''}${App.formatNumber(b.pending_qty)} بانتظار الاعتماد</div>` : ''}
           </td>
           <td>${remainingHtml}</td>
           <td>${App.formatNumber(rate)} <small>${curr}</small></td>
@@ -764,9 +771,13 @@ const ProjectHub = {
               </div>
               <span style="font-size: 0.72rem; font-weight: 700; ${isOverbilled ? 'color: var(--accent-red);' : ''}">${progress}%</span>
             </div>
+            ${this.boqStatusBadge(b)}
           </td>
           <td>
-            <div style="display: flex; gap: 4px;">
+            <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+              ${b.work_status === 'بانتظار الاستلام' ? `<button class="btn btn-success btn-sm" onclick="ProjectHub.confirmBoqCompletion(${b.id})" title="تأكيد استلام البند ليصبح مكتملاً">✅</button>` : ''}
+              <button class="btn btn-secondary btn-sm" onclick="ProjectHub.toggleBoqHold(${b.id})" title="${b.hold_reason ? 'استئناف العمل في البند' : 'إيقاف البند مع ذكر السبب'}">${b.hold_reason ? '▶️' : '⏸️'}</button>
+              <button class="btn btn-secondary btn-sm" onclick="ProjectHub.showBoqHistory(${b.id})" title="سجل الكميات والاعتمادات">📜</button>
               <button class="btn btn-secondary btn-sm" onclick="ProjectHub.editBoqItem(${b.id})" title="تعديل مواصفات البند">✏️</button>
               <button class="btn btn-danger btn-sm" onclick="ProjectHub.deleteBoqItem(${b.id})" title="حذف البند">🗑️</button>
             </div>
@@ -798,8 +809,13 @@ const ProjectHub = {
     document.getElementById('quickBoqContractQty').value = `${App.formatNumber(b.contract_qty)} ${b.unit}`;
     document.getElementById('quickBoqUnitRate').value = `${App.formatNumber(b.unit_rate)} ${this.data.project.currency || 'ر.ي'}`;
 
+    // الإدخال = إجمالي المنفذ حتى اليوم كما قاسه المهندس (المعتمد + ما ينتظر الاعتماد)، والخادم يحسب الفرق
     const executedInput = document.getElementById('quickBoqExecutedQty');
-    executedInput.value = b.executed_qty || 0;
+    executedInput.value = Math.round(((Number(b.executed_qty) || 0) + (Number(b.pending_qty) || 0)) * 100) / 100;
+    const dateInput = document.getElementById('quickBoqEntryDate');
+    if (dateInput) { dateInput.value = new Date().toISOString().slice(0, 10); dateInput.max = dateInput.value; }
+    const notesInput = document.getElementById('quickBoqNotes');
+    if (notesInput) notesInput.value = '';
     this.onQuickProgressQtyChange();
 
     App.openModal('boqQuickProgressModal');
@@ -813,11 +829,15 @@ const ProjectHub = {
 
     const val = Number(document.getElementById('quickBoqExecutedQty').value) || 0;
     const contractVal = Number(b.contract_qty) || 0;
+    notice.style.display = val > contractVal && contractVal > 0 ? 'block' : 'none';
 
-    if (val > contractVal && contractVal > 0) {
-      notice.style.display = 'block';
-    } else {
-      notice.style.display = 'none';
+    const hint = document.getElementById('quickBoqDeltaHint');
+    if (hint) {
+      const base = (Number(b.executed_qty) || 0) + (Number(b.pending_qty) || 0);
+      const delta = Math.round((val - base) * 100) / 100;
+      hint.textContent = delta === 0
+        ? `المعتمد حالياً ${App.formatNumber(b.executed_qty || 0)} ${b.unit}${Number(b.pending_qty) ? ` و${App.formatNumber(b.pending_qty)} بانتظار الاعتماد` : ''}. غيّر الإجمالي لتسجيل كمية جديدة.`
+        : `سيُرسل للاعتماد: ${delta > 0 ? '+' : ''}${App.formatNumber(delta)} ${b.unit}`;
     }
   },
 
@@ -830,18 +850,142 @@ const ProjectHub = {
       const res = await fetch(`/api/project-hub/${this.currentProjectId}/boq/quick-progress/${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ executed_qty: executedQty })
+        body: JSON.stringify({
+          executed_qty: executedQty,
+          entry_date: document.getElementById('quickBoqEntryDate')?.value || undefined,
+          notes: document.getElementById('quickBoqNotes')?.value || undefined
+        })
       });
       const json = await res.json();
       if (json.success) {
-        App.showToast('تم تحديث كمية الإنجاز المنفذة بالموقع بنجاح ⚡', 'success');
+        App.showToast(json.message || 'تم تسجيل الكمية بانتظار الاعتماد', 'success');
         App.closeModal('boqQuickProgressModal');
         await this.loadProjectData();
       } else {
-        App.showToast(json.message || 'فشل في تحديث الإنجاز', 'error');
+        App.showToast(json.message || 'فشل في تسجيل الكمية', 'error');
       }
     } catch (err) {
       App.showToast('حدث خطأ أثناء حفظ كمية الإنجاز', 'error');
+    }
+  },
+
+  // =========================================================================
+  // نسبة الإنجاز وحالة العمل لكل بند: الاعتماد، الإيقاف، تأكيد الاستلام، السجل
+  // =========================================================================
+  boqEsc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+
+  boqStatusBadge(b) {
+    const s = b.work_status || b.status || '';
+    const colors = {
+      'مكتمل': ['rgba(16,185,129,0.15)', 'var(--accent-green)'],
+      'جاري التنفيذ': ['rgba(212,175,55,0.15)', 'var(--text-gold)'],
+      'بانتظار الاستلام': ['rgba(56,189,248,0.15)', 'var(--color-info, #38bdf8)'],
+      'متأخر': ['rgba(239,68,68,0.15)', 'var(--accent-red)'],
+      'متوقف': ['rgba(239,68,68,0.15)', 'var(--accent-red)'],
+      'لم يبدأ': ['rgba(255,255,255,0.06)', 'var(--text-secondary)']
+    };
+    const [bg, fg] = colors[s] || colors['لم يبدأ'];
+    const title = s === 'متوقف' && b.hold_reason ? ` title="${this.boqEsc(b.hold_reason)}"` : '';
+    return `<span class="badge" style="margin-top:4px; display:inline-block; background:${bg}; color:${fg}; font-size:0.68rem;"${title}>${this.boqEsc(s)}</span>`;
+  },
+
+  renderBoqPending() {
+    const box = document.getElementById('boqPendingPanel');
+    if (!box) return;
+    const pending = this.data?.boqPending || [];
+    if (!pending.length) { box.innerHTML = ''; return; }
+    const canApprove = typeof Auth === 'undefined' || !Auth.hasPermission || Auth.hasPermission('projects:approve');
+    box.innerHTML = `
+      <div style="border: 1px solid rgba(56,189,248,0.35); background: rgba(56,189,248,0.06); border-radius: var(--radius-md); padding: 12px 14px; margin-bottom: 14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
+          <strong style="color: var(--color-info, #38bdf8);">⏳ كميات منفذة بانتظار الاعتماد (${pending.length})</strong>
+          <small style="color: var(--text-secondary);">لا تتغير نسبة أي بند أو المشروع قبل الاعتماد</small>
+        </div>
+        <div class="table-responsive"><table class="custom-table"><thead><tr>
+          <th>البند</th><th>الكمية</th><th>تاريخ القياس</th><th>أدخلها</th><th>ملاحظات</th><th style="width:150px;">القرار</th>
+        </tr></thead><tbody>
+          ${pending.map(p => `<tr>
+            <td><strong style="color: var(--text-gold);">${this.boqEsc(p.item_no)}</strong> <span style="font-size:0.78rem;">${this.boqEsc(p.description)}</span></td>
+            <td style="direction:ltr; text-align:right;"><strong style="color:${Number(p.quantity) < 0 ? 'var(--accent-red)' : 'var(--accent-green)'};">${Number(p.quantity) > 0 ? '+' : ''}${App.formatNumber(p.quantity)}</strong> ${this.boqEsc(p.unit)}</td>
+            <td>${this.boqEsc(p.entry_date)}</td>
+            <td>${this.boqEsc(p.entered_by_name || '—')}</td>
+            <td style="font-size:0.78rem;">${this.boqEsc(p.notes || '')}</td>
+            <td>${canApprove ? `<div style="display:flex; gap:4px;">
+              <button class="btn btn-success btn-sm" onclick="ProjectHub.reviewBoqEntry(${p.id}, 'approved')">اعتماد</button>
+              <button class="btn btn-danger btn-sm" onclick="ProjectHub.reviewBoqEntry(${p.id}, 'rejected')">رفض</button>
+            </div>` : '<small style="color: var(--text-secondary);">يعتمدها مدير المشروع</small>'}</td>
+          </tr>`).join('')}
+        </tbody></table></div>
+      </div>`;
+  },
+
+  async boqPost(path, body) {
+    const res = await fetch(`/api/project-hub/${this.currentProjectId}/boq/${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+    });
+    const json = await res.json().catch(() => ({ success: false, message: 'رد غير متوقع من الخادم' }));
+    App.showToast(json.message || (json.success ? 'تم' : 'تعذر تنفيذ العملية'), json.success ? 'success' : 'error');
+    if (json.success) await this.loadProjectData();
+    return json;
+  },
+
+  async reviewBoqEntry(entryId, decision) {
+    let notes = '';
+    if (decision === 'rejected') {
+      notes = (window.prompt('سبب رفض الكمية (يصل للمهندس):') || '').trim();
+      if (!notes) { App.showToast('الرفض يحتاج سبباً', 'error'); return; }
+    } else if (window.UIDialog && !(await UIDialog.confirm('اعتماد هذه الكمية سيحدّث نسبة البند ونسبة المشروع ويظهرها للعميل. متابعة؟'))) {
+      return;
+    }
+    await this.boqPost(`progress/${entryId}/approve`, { decision, notes });
+  },
+
+  async toggleBoqHold(id) {
+    const b = (this.data?.boq || []).find(item => item.id == id);
+    if (!b) return;
+    if (b.hold_reason) {
+      if (window.UIDialog && !(await UIDialog.confirm(`استئناف العمل في البند ${b.item_no}؟`))) return;
+      await this.boqPost(`${id}/hold`, { reason: '' });
+      return;
+    }
+    const reason = (window.prompt(`سبب إيقاف البند ${b.item_no} (يظهر للعميل):`) || '').trim();
+    if (!reason) return;
+    await this.boqPost(`${id}/hold`, { reason });
+  },
+
+  async confirmBoqCompletion(id) {
+    const b = (this.data?.boq || []).find(item => item.id == id);
+    if (!b) return;
+    const minutes = this.data?.handovers || [];
+    let minuteId = null;
+    if (minutes.length) {
+      const list = minutes.slice(0, 15).map(m => `${m.id}: ${m.minute_no} - ${m.type}`).join('\n');
+      const pick = window.prompt(`رقم محضر الاستلام المرتبط (اختياري، اتركه فارغاً لعدم الربط):\n${list}`);
+      if (pick === null) return;
+      minuteId = pick.trim() ? Number(pick.trim()) : null;
+    } else if (window.UIDialog && !(await UIDialog.confirm(`تأكيد استلام البند ${b.item_no} ليصبح مكتملاً؟`))) {
+      return;
+    }
+    await this.boqPost(`${id}/approve-completion`, { handover_minute_id: minuteId });
+  },
+
+  async showBoqHistory(id) {
+    const b = (this.data?.boq || []).find(item => item.id == id);
+    try {
+      const res = await fetch(`/api/project-hub/${this.currentProjectId}/boq/${id}/progress-history`);
+      const json = await res.json();
+      if (!json.success) throw new Error(json.message);
+      const statusText = { pending: '⏳ بانتظار الاعتماد', approved: '✅ معتمدة', rejected: '❌ مرفوضة' };
+      const sourceText = { site: 'قياس الموقع', baseline: 'رصيد سابق', import: 'استيراد Excel', initial: 'عند الإضافة' };
+      const lines = (json.data || []).map(e =>
+        `${e.entry_date} | ${Number(e.quantity) > 0 ? '+' : ''}${e.quantity} | ${statusText[e.status] || e.status} | ${sourceText[e.source] || e.source} | أدخلها: ${e.entered_by_name || '—'}${e.reviewed_by_name ? ` | راجعها: ${e.reviewed_by_name}` : ''}${e.review_notes ? ` | ${e.review_notes}` : ''}${e.notes ? ` | ${e.notes}` : ''}`);
+      const text = lines.length ? lines.join('\n') : 'لا توجد حركات مسجلة لهذا البند بعد.';
+      if (window.UIDialog && UIDialog.alert) await UIDialog.alert(text, { title: `سجل كميات البند ${b ? b.item_no : ''}` });
+      else alert(text);
+    } catch (err) {
+      App.showToast(err.message || 'تعذر تحميل سجل البند', 'error');
     }
   },
 
@@ -1323,6 +1467,7 @@ const ProjectHub = {
   async openNewBoqModal() {
     document.getElementById('boqModalForm').reset();
     document.getElementById('boqModalId').value = '';
+    const execNew = document.getElementById('boqModalExecutedQty'); execNew.disabled = false;
     const nextNo = `${(this.data?.boq?.length || 0) + 1}.01`;
     document.getElementById('boqModalNo').value = nextNo;
     await ProjectSetup.boqReferences();
@@ -1341,9 +1486,13 @@ const ProjectHub = {
     categorySelect.value = b.category;
     document.getElementById('boqModalUnit').value = b.unit;
     document.getElementById('boqModalContractQty').value = b.contract_qty;
-    document.getElementById('boqModalExecutedQty').value = b.executed_qty;
+    // الكمية المنفذة للبند القائم تُسجَّل من زر ⚡ وتمر بالاعتماد، لا من نموذج التعديل
+    const execInput = document.getElementById('boqModalExecutedQty');
+    execInput.value = b.executed_qty;
+    execInput.disabled = true;
     document.getElementById('boqModalRate').value = b.unit_rate;
-    document.getElementById('boqModalStatus').value = b.status || 'جاري التنفيذ';
+    document.getElementById('boqModalPlannedStart').value = b.planned_start || '';
+    document.getElementById('boqModalPlannedFinish').value = b.planned_finish || '';
     document.getElementById('boqModalNotes').value = b.notes || '';
     await ProjectSetup.boqReferences(b.work_item_id);
 
@@ -1364,9 +1513,10 @@ const ProjectHub = {
       category: document.getElementById('boqModalCategory').value,
       unit: document.getElementById('boqModalUnit').value,
       contract_qty: document.getElementById('boqModalContractQty').value,
-      executed_qty: document.getElementById('boqModalExecutedQty').value,
+      ...(id ? {} : { executed_qty: document.getElementById('boqModalExecutedQty').value }),
       unit_rate: document.getElementById('boqModalRate').value,
-      status: document.getElementById('boqModalStatus').value,
+      planned_start: document.getElementById('boqModalPlannedStart').value || null,
+      planned_finish: document.getElementById('boqModalPlannedFinish').value || null,
       notes: document.getElementById('boqModalNotes').value
     };
 

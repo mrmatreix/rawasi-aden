@@ -13,9 +13,9 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="رواسي عدن">
   <meta name="format-detection" content="telephone=no">
-  <link rel="manifest" href="manifest.json?v=1.0.0.20261025-djqd">
-  <link rel="stylesheet" href="css/style.css?v=matrix-ui-20261124">
-  <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261025-djqd">
+  <link rel="manifest" href="manifest.json?v=1.0.0.20261203-oqrl">
+  <link rel="stylesheet" href="css/style.css?v=1.0.0.20261203-oqrl">
+  <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261203-oqrl">
   <link rel="icon" type="image/svg+xml" href="images/icon.svg">
   <link rel="apple-touch-icon" href="images/icon.svg">
 </head>
@@ -1420,6 +1420,9 @@
               </div>
             </div>
 
+            <!-- كميات منفذة بانتظار اعتماد مدير المشروع (لا تغيّر أي نسبة قبل الاعتماد) -->
+            <div id="boqPendingPanel"></div>
+
             <!-- شريط التصفية والبحث في جدول الكميات -->
             <div style="display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; background: rgba(0,0,0,0.15); padding: 10px; border-radius: var(--radius-sm); border: 1px solid var(--border-light);">
               <div style="flex: 2; min-width: 200px;">
@@ -1435,7 +1438,11 @@
                   <option value="">جميع الحالات</option>
                   <option value="لم يبدأ">لم يبدأ</option>
                   <option value="جاري التنفيذ">جاري التنفيذ</option>
+                  <option value="متأخر">متأخر</option>
+                  <option value="متوقف">متوقف</option>
+                  <option value="بانتظار الاستلام">بانتظار الاستلام</option>
                   <option value="مكتمل">مكتمل</option>
+                  <option value="pending">⏳ بانتظار اعتماد كمية</option>
                   <option value="overbilled">⚠️ تجاوز الكمية التعاقدية</option>
                 </select>
               </div>
@@ -8005,8 +8012,8 @@
             <input type="number" id="boqModalContractQty" class="form-control" step="0.01" required placeholder="150">
           </div>
           <div class="form-group">
-            <label>الكمية المنفذة فعلياً</label>
-            <input type="number" id="boqModalExecutedQty" class="form-control" step="0.01" value="0">
+            <label>الكمية المنفذة عند الإضافة</label>
+            <input type="number" id="boqModalExecutedQty" class="form-control" step="0.01" value="0" title="بعد إضافة البند تُسجَّل الكمية المنفذة من زر ⚡ وتُرسل لاعتماد مدير المشروع">
           </div>
           <div class="form-group">
             <label>سعر الوحدة التعاقدي <span style="color: var(--accent-red);">*</span></label>
@@ -8014,14 +8021,15 @@
           </div>
         </div>
 
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+        <!-- الحالة لا تُختار يدوياً: تُحسب من الكمية المعتمدة والتواريخ المخططة -->
+        <div style="display: grid; grid-template-columns: 1fr 1fr 2fr; gap: 10px;">
           <div class="form-group">
-            <label>حالة البند</label>
-            <select id="boqModalStatus" class="form-control">
-              <option value="جاري التنفيذ">جاري التنفيذ</option>
-              <option value="مكتمل بالكامل">مكتمل بالكامل</option>
-              <option value="لم يبدأ بعد">لم يبدأ بعد</option>
-            </select>
+            <label>بداية البند المخططة</label>
+            <input type="date" id="boqModalPlannedStart" class="form-control">
+          </div>
+          <div class="form-group">
+            <label>نهاية البند المخططة</label>
+            <input type="date" id="boqModalPlannedFinish" class="form-control" title="بعد هذا التاريخ يظهر البند غير المكتمل بحالة متأخر">
           </div>
           <div class="form-group">
             <label>ملاحظات</label>
@@ -8189,6 +8197,22 @@
         <div class="form-group" style="margin-bottom: 12px;">
           <label style="font-weight: 700; color: var(--text-gold);">إجمالي الكمية المنفذة فعلياً حتى اليوم <span style="color: var(--accent-red);">*</span></label>
           <input type="number" id="quickBoqExecutedQty" class="form-control" step="0.01" required min="0" oninput="ProjectHub.onQuickProgressQtyChange()">
+          <small id="quickBoqDeltaHint" style="display:block; margin-top:4px; color: var(--text-secondary);"></small>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 10px;">
+          <div class="form-group">
+            <label>تاريخ القياس</label>
+            <input type="date" id="quickBoqEntryDate" class="form-control">
+          </div>
+          <div class="form-group">
+            <label>ملاحظات القياس <small style="color: var(--text-secondary);">(إلزامية عند تخفيض الكمية)</small></label>
+            <input type="text" id="quickBoqNotes" class="form-control" maxlength="300" placeholder="المحور أو الدور، رقم التقرير اليومي...">
+          </div>
+        </div>
+
+        <div style="background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.25); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 12px; font-size: 0.78rem; color: var(--text-secondary);">
+          ⏳ الكمية تُرسل لاعتماد مدير المشروع، ولا تتغير نسبة البند أو المشروع قبل اعتمادها.
         </div>
 
         <div id="quickBoqOverbillingNotice" style="display: none; background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.3); border-radius: var(--radius-sm); padding: 8px 12px; margin-bottom: 12px; font-size: 0.8rem; color: var(--color-danger, #fca5a5);">
@@ -8196,7 +8220,7 @@
         </div>
 
         <div class="modal-footer">
-          <button type="submit" class="btn btn-primary">حفظ وتحديث الإنجاز ⚡</button>
+          <button type="submit" class="btn btn-primary">إرسال للاعتماد ⚡</button>
           <button type="button" class="btn btn-secondary" onclick="App.closeModal('boqQuickProgressModal')">إلغاء</button>
         </div>
       </form>
@@ -9753,33 +9777,33 @@
   <!-- استدعاء ملفات الـ JavaScript الموحدة مع مانع التخزين المؤقت (Cache Buster) -->
   <!-- مكتبة Excel (~930KB) تُحمَّل عند أول تصدير أو استيراد فقط، وليس مع كل فتح للنظام -->
   <script>window.loadXlsx=function(){if(window.XLSX)return Promise.resolve(window.XLSX);return window.__xlsxLoading||(window.__xlsxLoading=new Promise(function(resolve,reject){var s=document.createElement('script');s.src='js/xlsx.full.min.js';s.onload=function(){resolve(window.XLSX);};s.onerror=function(){window.__xlsxLoading=null;s.remove();reject(new Error('تعذر تحميل مكتبة Excel، تحقق من الاتصال'));};document.head.appendChild(s);}));};</script>
-  <script src="js/dialogs.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/ui-ux.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/tafqeet.js?v=1.0.0.20261025-djqd"></script>
+  <script src="js/dialogs.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/ui-ux.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/tafqeet.js?v=1.0.0.20261203-oqrl"></script>
   <script src="js/financial-labels.js"></script>
-  <script src="js/excel-export.js?v=perm-matrix-20261124"></script>
-  <script src="js/system-catalog.js?v=legacy-perms-20261124"></script>
-  <script src="js/auth.js?v=print-guard-20261124"></script>
+  <script src="js/excel-export.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/system-catalog.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/auth.js?v=1.0.0.20261203-oqrl"></script>
   <script src="js/events.js"></script>
-  <script src="js/reports.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/projects.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/project_control_ui.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/project_hub.js?v=perm-matrix-20261124"></script>
-  <script src="js/accounting.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/journal-posting.js?v=perm-matrix-20261124"></script>
-  <script src="js/inventory.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/hr.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/settings.js?v=matrix-ui-20261124"></script>
+  <script src="js/reports.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/projects.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/project_control_ui.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/project_hub.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/accounting.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/journal-posting.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/inventory.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/hr.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/settings.js?v=1.0.0.20261203-oqrl"></script>
   <script src="js/print-designer.js"></script>
-  <script src="js/contracts_cashflow.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/sidebar.js?v=1.0.0.20261025-djqd"></script>
-  <script src="js/app.js?v=print-guard-20261124"></script>
+  <script src="js/contracts_cashflow.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/sidebar.js?v=1.0.0.20261203-oqrl"></script>
+  <script src="js/app.js?v=1.0.0.20261203-oqrl"></script>
 
   <!-- تسجيل PWA Service Worker للهواتف والأندرويد مع التحديث الفوري للكاش -->
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js?v=1.0.0.20261025-djqd')
+        navigator.serviceWorker.register('./sw.js?v=1.0.0.20261203-oqrl')
           .then((reg) => {
             console.log('✓ PWA Service Worker Registered:', reg.scope);
             // إجبار التحقق من التحديثات فورياً
