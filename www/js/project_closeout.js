@@ -592,7 +592,7 @@ const ProjectCloseout = {
             <div>
               <div style="font-size: 0.8rem; color: #15803d; font-weight: 700;">صافي المبلغ المستحق صرفه للمقاول:</div>
               <div style="font-size: 1.25rem; font-weight: 900; color: #15803d; margin-top: 2px;">${App.formatNumber(totals.total_net_payable)} ${curr}</div>
-              ${tafqeetText ? `<div style="font-size: 0.8rem; color: #334155; margin-top: 2px;">(فقط ${tafqeetText} لا غير)</div>` : ''}
+              ${tafqeetText ? `<div style="font-size: 0.8rem; color: #334155; margin-top: 2px;">(${tafqeetText})</div>` : ''}
             </div>
             <div style="text-align: left; font-size: 0.8rem; color: #64748b;">
               <div>قيمة الأعمال المنفذة: <strong>${App.formatNumber(totals.total_billed_amount)} ${curr}</strong></div>
