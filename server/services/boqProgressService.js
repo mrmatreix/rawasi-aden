@@ -119,7 +119,8 @@ async function recalcProject(tx, projectId, actorName, note) {
     if (s !== i.status) await tx.run('UPDATE project_boq SET status = ? WHERE id = ?', [s, i.id]);
   }
   const summary = summarize(items);
-  if (summary.total_value <= 0) return summary;
+  // قبل اعتماد أي كمية تبقى نسبة المشروع كما سُجلت (مشروع جارٍ أُضيف له جدول كميات لا يهبط إلى 0%)
+  if (summary.total_value <= 0 || summary.executed_value <= 0) return summary;
   const project = await tx.get('SELECT progress_percentage FROM projects WHERE id = ?', [projectId]);
   const oldPct = num(project?.progress_percentage);
   const newPct = summary.progress_pct;
@@ -131,11 +132,15 @@ async function recalcProject(tx, projectId, actorName, note) {
   return summary;
 }
 
-/** هل نسبة المشروع محسوبة من بنود الأعمال؟ (عندها لا تُكتب يدوياً) */
+/**
+ * هل نسبة المشروع محسوبة من بنود الأعمال؟ (عندها لا تُكتب يدوياً)
+ * نعم إذا كان للمشروع بنود لها قيمة واعتُمدت فيها كمية منفذة واحدة على الأقل.
+ */
 async function isBoqDriven(projectId, conn = db) {
-  const row = await conn.get(`SELECT COUNT(*) AS n, SUM(COALESCE(NULLIF(total_amount, 0), contract_qty * unit_rate)) AS v
+  const row = await conn.get(`SELECT SUM(COALESCE(NULLIF(total_amount, 0), contract_qty * unit_rate)) AS v,
+      SUM(COALESCE(executed_qty, 0) * COALESCE(unit_rate, 0)) AS done
     FROM project_boq WHERE project_id = ?`, [projectId]);
-  return num(row?.n) > 0 && num(row?.v) > 0;
+  return num(row?.v) > 0 && num(row?.done) > 0;
 }
 
 const actor = user => ({ id: user?.id || null, name: user?.full_name || user?.name || user?.username || 'مستخدم' });

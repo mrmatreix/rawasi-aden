@@ -27,8 +27,6 @@ files.push('tests/integration/settings_access.test.js');
 files.push('tests/integration/service_request_workflow.test.js');
 files.push('tests/integration/service_request_retention.test.js');
 files.push('tests/integration/guest_message_journey.test.js');
-files.push('tests/integration/client_project_workspace.test.js');
-files.push('tests/integration/boq_item_progress.test.js');
 files.push('tests/integration/supervisor_scope.test.js');
 files.push('tests/integration/global_search.test.js');
 files.push('tests/security/staff_login_lock.test.js');
@@ -44,7 +42,7 @@ if(fs.existsSync(path.join(root,'tests/security/hardening.test.js')))files.push(
 // Safety net: suites that used to sit outside npm test. They write to the fixture database directly, so each one
 // runs on its own fresh fixture instead of the shared one the suites above copy from.
 const ownFixture=[...['accounting_rules','chart_of_accounts_vouchers','date_validation_and_api_errors','payroll_statutory','period_locking','tafqeet'].map(n=>'tests/unit/'+n+'.test.js'),
- 'tests/client_portal.test.js','tests/disaster_recovery_engine.test.js',
+ 'tests/client_portal.test.js','tests/disaster_recovery_engine.test.js','tests/integration/client_project_workspace.test.js','tests/integration/boq_item_progress.test.js',
  ...['client_lifecycle_chain','financial_control_lifecycle','period_closing_auth','project_control','project_cost_unification','supplier_payables','mirror_journals','labor_payables','project_cost_dedup',
   'api','vendor_srm_profile','material_management_ddd','enterprise_procurement_inventory_banking_tax','project_closeout_cqrs','rbac_security','two_factor_auth_pin',
   'sox_financial_control_audit','auto_backup_scheduler','encrypted_cloud_backup',

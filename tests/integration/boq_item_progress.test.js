@@ -58,6 +58,8 @@ test('a new item with no executed quantity is "not started", and one past its pl
   assert.equal(item(p, 'concrete').work_status, 'لم يبدأ');
   assert.equal(item(p, 'blocks').work_status, 'متأخر');
   assert.equal(item(p, 'concrete').progress_pct, 0);
+  // مشروع جارٍ (نسبته المسجلة 42.5%) لا تهبط نسبته إلى 0% بمجرد إضافة بنود لم يُعتمد فيها شيء بعد
+  assert.equal((await db.get('SELECT progress_percentage FROM projects WHERE id = ?', [projectId])).progress_percentage, 42.5);
 });
 
 test('a site quantity waits for approval and changes nothing until then', async () => {
