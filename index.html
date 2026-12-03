@@ -8898,6 +8898,24 @@
           </div>
         </div>
 
+        <div style="display: grid; grid-template-columns: 1fr 3fr; gap: 10px;">
+          <div class="form-group">
+            <label>نسبة التقدم اليومية %</label>
+            <input type="number" id="dailyModalProgress" class="form-control" min="0" max="100" step="0.1" placeholder="0.5" title="ما أُنجز اليوم من المشروع كاملاً">
+          </div>
+          <div class="form-group">
+            <label>خطة العمل لليوم التالي</label>
+            <input type="text" id="dailyModalNextPlan" class="form-control" placeholder="تجهيز نجارة سقف الدور الثاني وتوريد الحديد...">
+          </div>
+        </div>
+
+        <!-- صور الموقع: تظهر في التقرير وللعميل في تطبيقه -->
+        <div class="form-group">
+          <label for="dailyModalPhotos">📷 صور الموقع <small style="color: var(--text-secondary);">(حتى 10 صور، 10 ميجابايت للصورة)</small></label>
+          <input type="file" id="dailyModalPhotos" class="form-control" multiple accept="image/png,image/jpeg,image/webp" onchange="ProjectHub.onDailyPhotosChange()">
+          <div id="dailyModalPhotosPreview" style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;"></div>
+        </div>
+
         <div class="form-group">
           <label>ملاحظات وتوجيهات الموقع</label>
           <input type="text" id="dailyModalNotes" class="form-control" placeholder="توجيه معلم الحدادة بزيادة كانات الأعمدة...">
@@ -8962,6 +8980,15 @@
         <div class="form-group">
           <label>المسائل الحرجة والمخاطر أو المعوقات</label>
           <input type="text" id="weeklyModalIssues" class="form-control" placeholder="تأخر توريد حديد 14 ملم، وجاري التواصل مع المورد للتعويض السريع">
+        </div>
+
+        <!-- الأعمال المتأخرة: تُعبّأ تلقائياً من بنود جدول الكميات المتأخرة ويمكن تعديلها -->
+        <div class="form-group">
+          <label style="display:flex; justify-content:space-between; align-items:center;">
+            <span>⏰ الأعمال المتأخرة عن الجدول</span>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="ProjectHub.fillWeeklyDelayedWorks()">تعبئة من البنود المتأخرة</button>
+          </label>
+          <textarea id="weeklyModalDelayed" class="form-control" rows="3" placeholder="البنود التي تجاوزت تاريخ نهايتها المخطط ولم تكتمل..."></textarea>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">

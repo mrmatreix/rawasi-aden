@@ -2450,13 +2450,13 @@ const ProjectHub = {
     }).join('');
   },
 
-  async readIpcFiles(input) {
+  async readIpcFiles(input, allowed = this.IPC_FILE_TYPES) {
     const files = [...(input?.files || [])];
-    if (files.length > 10) throw new Error('الحد الأقصى 10 ملفات للمستخلص');
+    if (files.length > 10) throw new Error('الحد الأقصى 10 ملفات');
     const out = [];
     for (const f of files) {
       const ext = f.name.split('.').pop().toLowerCase();
-      if (!this.IPC_FILE_TYPES.includes(ext)) throw new Error(`نوع الملف غير مسموح: ${f.name} (المسموح PDF وExcel .xlsx والصور)`);
+      if (!allowed.includes(ext)) throw new Error(`نوع الملف غير مسموح: ${f.name} (المسموح: ${allowed.join('، ')})`);
       if (f.size > 10 * 1024 * 1024) throw new Error(`الملف أكبر من 10 ميجابايت: ${f.name}`);
       const base64 = await new Promise((resolve, reject) => {
         const reader = new FileReader();
@@ -2693,15 +2693,49 @@ const ProjectHub = {
           <div><strong>المواد الموردة:</strong> ${r.materials_received || 'لا توجد توريدات اليوم'}</div>
           <div><strong>السلامة والجودة:</strong> ${r.safety_notes || 'مطابق لمعايير السلامة'}</div>
           <div><strong>المهندس المشرف:</strong> <strong style="color:var(--text-gold)">${r.site_engineer || 'م. الموقع'}</strong></div>
+          ${r.daily_progress_pct !== null && r.daily_progress_pct !== undefined ? `<div><strong>نسبة التقدم اليومية:</strong> <strong style="color:var(--accent-green)">${this.boqEsc(r.daily_progress_pct)}%</strong></div>` : ''}
+          ${r.delays_obstacles ? `<div><strong>الملاحظات والعوائق:</strong> <span style="color:var(--accent-red)">${this.boqEsc(r.delays_obstacles)}</span></div>` : ''}
         </div>
+        ${r.next_day_plan ? `<div style="margin-top:10px; font-size:0.82rem;"><strong style="color:var(--text-gold)">📋 خطة العمل لليوم التالي:</strong> ${this.boqEsc(r.next_day_plan)}</div>` : ''}
+        ${(r.site_photos || []).length ? `<div style="margin-top:10px;">
+          <strong style="font-size:0.82rem;">📷 صور الموقع (${r.site_photos.length}):</strong>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
+            ${r.site_photos.map(p => `<a href="/api/project-hub/${this.currentProjectId}/daily-reports/${r.id}/photos/${p.id}" target="_blank" rel="noopener" title="${this.boqEsc(p.file_name)}">
+              <img src="/api/project-hub/${this.currentProjectId}/daily-reports/${r.id}/photos/${p.id}" alt="${this.boqEsc(p.file_name)}" loading="lazy" style="width:96px; height:72px; object-fit:cover; border-radius:8px; border:1px solid var(--border-light);">
+            </a>`).join('')}
+          </div></div>` : ''}
       </div>
     `).join('');
+  },
+
+  onDailyPhotosChange() {
+    const input = document.getElementById('dailyModalPhotos');
+    const box = document.getElementById('dailyModalPhotosPreview');
+    if (!input || !box) return;
+    box.innerHTML = [...(input.files || [])].map(f => {
+      const ok = /^image\/(png|jpeg|webp)$/.test(f.type) && f.size <= 10 * 1024 * 1024;
+      return ok
+        ? `<img src="${URL.createObjectURL(f)}" alt="" style="width:72px; height:54px; object-fit:cover; border-radius:6px; border:1px solid var(--border-light);">`
+        : `<span style="color:var(--accent-red); font-size:0.75rem;">${this.boqEsc(f.name)} (غير مسموح)</span>`;
+    }).join('');
+  },
+
+  // الأعمال المتأخرة = بنود جدول الكميات بحالة "متأخر" (نهايتها المخططة مضت ولم تكتمل)
+  fillWeeklyDelayedWorks() {
+    const late = (this.data?.boq || []).filter(b => b.work_status === 'متأخر');
+    const box = document.getElementById('weeklyModalDelayed');
+    if (!box) return;
+    box.value = late.length
+      ? late.map(b => `${b.item_no} ${b.description}: منجز ${b.progress_pct}% وكان مخططاً انتهاؤه ${b.planned_finish || '—'}`).join('\n')
+      : 'لا توجد بنود متأخرة عن الجدول.';
   },
 
   openNewDailyReportModal() {
     document.getElementById('dailyReportModalForm').reset();
     document.getElementById('dailyModalNo').value = `DR-${new Date().getFullYear()}-${String((this.data?.dailyReports?.length || 0) + 1).padStart(3, '0')}`;
     document.getElementById('dailyModalDate').value = new Date().toISOString().split('T')[0];
+    const preview = document.getElementById('dailyModalPhotosPreview');
+    if (preview) preview.innerHTML = '';
     App.openModal('dailyReportModal');
   },
 
@@ -2718,8 +2752,16 @@ const ProjectHub = {
       safety_notes: document.getElementById('dailyModalSafety').value,
       delays_obstacles: document.getElementById('dailyModalDelays').value,
       site_engineer: document.getElementById('dailyModalEngineer').value,
-      notes: document.getElementById('dailyModalNotes').value
+      notes: document.getElementById('dailyModalNotes').value,
+      daily_progress_pct: document.getElementById('dailyModalProgress')?.value || null,
+      next_day_plan: document.getElementById('dailyModalNextPlan')?.value || null
     };
+    try {
+      payload.site_photos = await this.readIpcFiles(document.getElementById('dailyModalPhotos'), ['png', 'jpg', 'jpeg', 'webp']);
+    } catch (err) {
+      App.showToast(err.message, 'error');
+      return;
+    }
 
     const res = await fetch(`/api/project-hub/${this.currentProjectId}/daily-reports`, {
       method: 'POST',
@@ -2782,6 +2824,11 @@ const ProjectHub = {
           </div>
         </div>
 
+        ${w.delayed_works ? `<div style="margin-bottom: 10px;">
+          <h5 style="color: var(--accent-red); margin-bottom: 4px; font-size: 0.88rem;">⏰ الأعمال المتأخرة:</h5>
+          <div style="background: var(--bg-sunken, rgba(0,0,0,0.25)); padding: 10px; border-radius: var(--radius-sm); font-size: 0.85rem; line-height: 1.6; white-space: pre-line;">${this.boqEsc(w.delayed_works)}</div>
+        </div>` : ''}
+
         <div style="margin-bottom: 10px;">
           <h5 style="color: var(--text-gold); margin-bottom: 4px; font-size: 0.88rem;">🎯 خطة العمل المستهدفة للأسبوع القادم:</h5>
           <div style="background: var(--bg-sunken, rgba(0,0,0,0.25)); padding: 10px; border-radius: var(--radius-sm); font-size: 0.85rem; line-height: 1.6; color: var(--text-primary, #e2e8f0);">
@@ -2817,7 +2864,8 @@ const ProjectHub = {
       critical_issues: document.getElementById('weeklyModalIssues').value,
       prepared_by: document.getElementById('weeklyModalPreparedBy').value,
       approved_by: document.getElementById('weeklyModalApprovedBy').value,
-      notes: document.getElementById('weeklyModalNotes').value
+      notes: document.getElementById('weeklyModalNotes').value,
+      delayed_works: document.getElementById('weeklyModalDelayed')?.value || null
     };
 
     const res = await fetch(`/api/project-hub/${this.currentProjectId}/weekly-reports`, {

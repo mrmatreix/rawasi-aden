@@ -73,6 +73,9 @@ router.get('/:projectId/overview', async (req, res) => {
       try { materials_details = typeof r.materials_details === 'string' ? JSON.parse(r.materials_details) : (r.materials_details || []); } catch {}
       return { ...r, photos, manpower_details, equipment_details, materials_details };
     });
+    const sitePhotos = await query(`SELECT d.id, d.entity_id, d.file_name, d.mime_type, d.size_bytes FROM supporting_documents d
+      JOIN project_daily_reports r ON r.id = d.entity_id WHERE d.entity_type = 'daily_report' AND r.project_id = ? ORDER BY d.id`, [projectId]);
+    dailyReports.forEach(r => { r.site_photos = sitePhotos.filter(p => p.entity_id === r.id); });
     const weeklyReports = await query('SELECT * FROM project_weekly_reports WHERE project_id = ? ORDER BY date_to DESC, id DESC', [projectId]);
     const handovers = await query('SELECT * FROM project_handover_minutes WHERE project_id = ? ORDER BY inspection_date DESC, id DESC', [projectId]);
     const correspondence = await query('SELECT * FROM project_correspondence WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
@@ -2120,6 +2123,29 @@ router.get('/:projectId/daily-reports/:id', async (req, res) => {
   }
 });
 
+// صور الموقع للتقرير اليومي: محفوظة في supporting_documents بنوع daily_report
+async function reportPhotos(reportId) {
+  return query(`SELECT id, file_name, mime_type, size_bytes FROM supporting_documents
+    WHERE entity_type = 'daily_report' AND entity_id = ? ORDER BY id`, [reportId]);
+}
+
+// عرض صورة من صور التقرير (inline لتظهر في الصفحة)
+router.get('/:projectId/daily-reports/:id/photos/:docId', async (req, res) => {
+  try {
+    const report = await get('SELECT id FROM project_daily_reports WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!report) return res.status(404).json({ success: false, message: 'التقرير غير موجود' });
+    const doc = await get(`SELECT * FROM supporting_documents WHERE id = ? AND entity_type = 'daily_report' AND entity_id = ?`, [req.params.docId, report.id]);
+    if (!doc || !String(doc.mime_type).startsWith('image/')) return res.status(404).json({ success: false, message: 'الصورة غير موجودة' });
+    res.set('Content-Type', doc.mime_type);
+    res.set('Content-Disposition', "inline; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'تعذر عرض الصورة' });
+  }
+});
+
 router.post('/:projectId/daily-reports', async (req, res) => {
   try {
     const projectId = req.params.projectId;
@@ -2127,10 +2153,17 @@ router.post('/:projectId/daily-reports', async (req, res) => {
       report_no, date, weather = 'مشمس ومناسب للعمل', temperature, manpower_count = 0,
       manpower_details, equipment_summary, equipment_details, work_performed, materials_received,
       materials_details, safety_notes, delays_obstacles, site_engineer, notes,
-      photos, gps_lat, gps_lng, status = 'معتمد', approved_by
+      photos, gps_lat, gps_lng, status = 'معتمد', approved_by, daily_progress_pct, next_day_plan, site_photos
     } = req.body;
 
     if (!work_performed) return res.status(400).json({ success: false, message: 'بيان الأعمال المنفذة مطلوب' });
+    const progressPct = daily_progress_pct === undefined || daily_progress_pct === null || daily_progress_pct === '' ? null : Number(daily_progress_pct);
+    if (progressPct !== null && (!Number.isFinite(progressPct) || progressPct < 0 || progressPct > 100)) return res.status(400).json({ success: false, message: 'نسبة التقدم اليومية يجب أن تكون بين 0 و100' });
+    // صور الموقع: تُفحص قبل إنشاء التقرير (صور فقط، حتى 10 صور و10 ميجابايت للصورة)
+    const { validateDocuments, saveDocuments } = require('../services/supportingDocumentService');
+    let photoDocs = [];
+    try { photoDocs = validateDocuments(site_photos); } catch (e) { return res.status(400).json({ success: false, message: e.message }); }
+    if (photoDocs.some(d => !d.mime.startsWith('image/'))) return res.status(400).json({ success: false, message: 'صور الموقع يجب أن تكون صوراً (PNG أو JPG أو WEBP)' });
 
     const countRes = await get('SELECT COUNT(*) as cnt FROM project_daily_reports WHERE project_id = ?', [projectId]);
     const autoNo = report_no || `DR-${new Date().getFullYear()}-${String((countRes.cnt || 0) + 1).padStart(3, '0')}`;
@@ -2145,18 +2178,21 @@ router.post('/:projectId/daily-reports', async (req, res) => {
         project_id, report_no, date, weather, temperature, manpower_count,
         manpower_details, equipment_summary, equipment_details, work_performed,
         materials_received, materials_details, safety_notes, delays_obstacles,
-        site_engineer, notes, photos, gps_lat, gps_lng, status, approved_by, approved_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        site_engineer, notes, photos, gps_lat, gps_lng, status, approved_by, approved_at, daily_progress_pct, next_day_plan
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       projectId, autoNo, date || new Date().toISOString().split('T')[0], weather, temperature || null, Number(manpower_count) || 0,
       jsonManpower, equipment_summary || null, jsonEquipment, work_performed,
       materials_received || null, jsonMaterials, safety_notes || null, delays_obstacles || null,
       site_engineer || 'م. الموقع', notes || null, jsonPhotos,
       gps_lat ? Number(gps_lat) : null, gps_lng ? Number(gps_lng) : null,
-      status || 'معتمد', approved_by || null, status === 'معتمد' ? new Date().toISOString() : null
+      status || 'معتمد', approved_by || null, status === 'معتمد' ? new Date().toISOString() : null,
+      progressPct, next_day_plan ? String(next_day_plan) : null
     ]);
 
+    if (photoDocs.length) await saveDocuments({ get, run }, 'daily_report', Number(result.lastInsertRowid), site_photos);
     const created = await get('SELECT * FROM project_daily_reports WHERE id = ?', [result.lastInsertRowid]);
+    created.site_photos = await reportPhotos(created.id);
     res.json({ success: true, message: 'تم توثيق التقرير اليومي للموقع بنجاح', data: created });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -2211,7 +2247,7 @@ router.put('/:projectId/daily-reports/:id', async (req, res) => {
       site_engineer, notes, jsonPhotos,
       gps_lat !== undefined ? Number(gps_lat) : null, gps_lng !== undefined ? Number(gps_lng) : null,
       status, approved_by, id, projectId
-    ]);
+    ].map(v => v === undefined ? null : v)); // node:sqlite لا يقبل undefined: الحقول غير المرسلة تبقى كما هي عبر COALESCE
 
     const updated = await get('SELECT * FROM project_daily_reports WHERE id = ?', [id]);
     res.json({ success: true, message: 'تم تحديث التقرير اليومي بنجاح', data: updated });
@@ -2240,7 +2276,9 @@ router.put('/:projectId/daily-reports/:id/approve', async (req, res) => {
 
 router.delete('/:projectId/daily-reports/:id', async (req, res) => {
   try {
+    const existing = await get('SELECT id FROM project_daily_reports WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
     await run('DELETE FROM project_daily_reports WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (existing) await run("DELETE FROM supporting_documents WHERE entity_type = 'daily_report' AND entity_id = ?", [existing.id]);
     res.json({ success: true, message: 'تم حذف التقرير اليومي بنجاح' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -2265,7 +2303,7 @@ router.post('/:projectId/weekly-reports', async (req, res) => {
     const {
       report_no, week_no = 1, date_from, date_to, planned_progress_pct = 0,
       actual_progress_pct = 0, achievements_summary, next_week_plan,
-      critical_issues, prepared_by, approved_by, notes
+      critical_issues, prepared_by, approved_by, notes, delayed_works
     } = req.body;
 
     if (!achievements_summary) return res.status(400).json({ success: false, message: 'ملخص إنجازات الأسبوع مطلوب' });
@@ -2277,14 +2315,14 @@ router.post('/:projectId/weekly-reports', async (req, res) => {
       INSERT INTO project_weekly_reports (
         project_id, report_no, week_no, date_from, date_to,
         planned_progress_pct, actual_progress_pct, achievements_summary,
-        next_week_plan, critical_issues, prepared_by, approved_by, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        next_week_plan, critical_issues, prepared_by, approved_by, notes, delayed_works
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       projectId, autoNo, Number(week_no) || 1, date_from || new Date().toISOString().split('T')[0],
       date_to || new Date().toISOString().split('T')[0], Number(planned_progress_pct) || 0,
       // node:sqlite لا يقبل undefined: الحقول الاختيارية الفارغة تُحفظ NULL
       Number(actual_progress_pct) || 0, achievements_summary, next_week_plan ?? null,
-      critical_issues ?? null, prepared_by ?? null, approved_by ?? null, notes ?? null
+      critical_issues ?? null, prepared_by ?? null, approved_by ?? null, notes ?? null, delayed_works ?? null
     ]);
 
     // تحديث نسبة إنجاز المشروع إذا تم إدخالها

@@ -1419,8 +1419,8 @@ router.get('/projects/:id/workspace', async (req, res) => {
 
     // ---- التقارير ----
     const dailyReports = !perms.can_view_reports ? null : await optionalQuery(`
-      SELECT id, report_no, date, weather, temperature, manpower_count, work_performed,
-             materials_received, safety_notes, delays_obstacles, site_engineer
+      SELECT id, report_no, date, weather, temperature, manpower_count, work_performed, equipment_summary,
+             materials_received, safety_notes, delays_obstacles, site_engineer, daily_progress_pct, next_day_plan
       FROM project_daily_reports
       WHERE project_id = ? AND (status IN ('approved', 'معتمد') OR status IS NULL)
       ORDER BY date DESC, id DESC LIMIT 60
@@ -1428,11 +1428,22 @@ router.get('/projects/:id/workspace', async (req, res) => {
 
     const weeklyReports = !perms.can_view_reports ? null : await optionalQuery(`
       SELECT id, report_no, week_no, date_from, date_to, planned_progress_pct, actual_progress_pct,
-             achievements_summary, next_week_plan, critical_issues, prepared_by, approved_by
+             achievements_summary, next_week_plan, critical_issues, delayed_works, prepared_by, approved_by
       FROM project_weekly_reports
       WHERE project_id = ?
       ORDER BY date_to DESC, id DESC LIMIT 60
     `, [projectId], 'weekly-reports');
+
+    // صور الموقع لكل تقرير يومي (أرقام الصور فقط؛ الصورة نفسها تُطلب من مسار مستقل)
+    if (dailyReports && dailyReports.length) {
+      const photos = await optionalQuery(`
+        SELECT d.id, d.entity_id, d.file_name FROM supporting_documents d
+        JOIN project_daily_reports r ON r.id = d.entity_id
+        WHERE d.entity_type = 'daily_report' AND r.project_id = ? AND d.mime_type LIKE 'image/%'
+        ORDER BY d.id
+      `, [projectId], 'site-photos');
+      dailyReports.forEach(r => { r.photos = photos.filter(p => p.entity_id === r.id).map(p => ({ id: p.id, file_name: p.file_name })); });
+    }
 
     // ---- المراسلات: الخطابات الرسمية مع المالك + رسائل العميل من التطبيق ----
     const letters = !perms.can_view_correspondence ? null : await optionalQuery(`
@@ -1558,6 +1569,33 @@ router.get('/invoices', async (req, res) => {
   } catch (err) {
     console.error('Client Invoices Error:', err);
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب سجل المستخلصات' });
+  }
+});
+
+/**
+ * GET /api/client-portal/daily-reports/:id/photos/:docId
+ * صورة من صور الموقع لتقرير يومي معتمد في مشروع يتبع العميل وله صلاحية عرض التقارير
+ */
+router.get('/daily-reports/:id/photos/:docId', async (req, res) => {
+  try {
+    const report = await db.get(`
+      SELECT r.id, r.project_id FROM project_daily_reports r
+      JOIN projects p ON p.id = r.project_id
+      WHERE r.id = ? AND p.client_id = ? AND (r.status IN ('approved', 'معتمد') OR r.status IS NULL)
+    `, [parseInt(req.params.id, 10), req.clientUser.client_id]);
+    if (!report || !req.clientUser.hasPermission(report.project_id, 'can_view_reports')) {
+      return res.status(404).json({ success: false, message: 'الصورة غير موجودة' });
+    }
+    const doc = await db.get(`SELECT * FROM supporting_documents WHERE id = ? AND entity_type = 'daily_report' AND entity_id = ?`, [parseInt(req.params.docId, 10), report.id]);
+    if (!doc || !String(doc.mime_type).startsWith('image/')) return res.status(404).json({ success: false, message: 'الصورة غير موجودة' });
+    res.set('Content-Type', doc.mime_type);
+    res.set('Content-Disposition', "inline; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    console.error('Client site photo error:', err);
+    res.status(500).json({ success: false, message: 'تعذر عرض الصورة' });
   }
 });
 

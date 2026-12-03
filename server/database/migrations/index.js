@@ -270,6 +270,14 @@ const MIGRATIONS = [
           WHERE status = 'مكتمل' AND completion_confirmed_at IS NULL`);
       }
     }
+  },
+  {
+    id: '0011_site_report_fields',
+    description: 'Daily reports: daily_progress_pct, next_day_plan; weekly reports: delayed_works (site photos live in supporting_documents as daily_report)',
+    up(db) {
+      addColumns(db, 'project_daily_reports', [['daily_progress_pct', 'REAL'], ['next_day_plan', 'TEXT']]);
+      addColumns(db, 'project_weekly_reports', [['delayed_works', 'TEXT']]);
+    }
   }
 ];
 

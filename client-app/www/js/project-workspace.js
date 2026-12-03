@@ -570,8 +570,8 @@
       return chips + listOrEmpty(daily, r => `<button type="button" class="pw-row" data-open="daily" data-id="${r.id}">
         <span class="pw-row__icon"><i class="fa-solid fa-sun"></i></span>
         <span class="pw-row__body"><span class="pw-row__title">التقرير اليومي ${PW.esc(r.report_no || '')}</span>
-          <span class="pw-row__sub">${PW.date(r.date)} · ${PW.esc((r.work_performed || '').slice(0, 60))}</span></span>
-        <i class="fa-solid fa-chevron-left pw-row__chev"></i></button>`, 'لا توجد تقارير يومية معتمدة بعد.');
+          <span class="pw-row__sub">${PW.date(r.date)} · ${PW.esc((r.work_performed || '').slice(0, 60))}${(r.photos || []).length ? ` · <i class="fa-solid fa-camera"></i> ${r.photos.length}` : ''}</span></span>
+        <span class="pw-row__end">${r.daily_progress_pct !== null && r.daily_progress_pct !== undefined ? `<b>+${PW.num(r.daily_progress_pct, 2)}%</b>` : ''}${r.manpower_count ? `<span><i class="fa-solid fa-helmet-safety"></i> ${PW.num(r.manpower_count)}</span>` : ''}</span></button>`, 'لا توجد تقارير يومية معتمدة بعد.');
     }
     const last = weekly[0];
     const summary = last ? (() => {
@@ -594,28 +594,80 @@
         <span class="pw-row__end"><b>${PW.pct(r.actual_progress_pct)}</b></span></button>`, 'لا توجد تقارير أسبوعية بعد.');
   }
 
+  // التقرير اليومي بالترتيب: التاريخ، الأعمال، التقدم، العمال، المعدات، المواد، الصور، العوائق، خطة الغد
   function openDaily(id) {
     const r = (WS.reports.daily || []).find(x => String(x.id) === String(id));
     if (!r) return;
-    PW.openSheet(PW.sheetHead(`التقرير اليومي ${r.report_no || ''}`, PW.date(r.date), 'fa-sun') + PW.fields([
-      { label: 'الطقس', value: r.weather },
-      { label: 'الحرارة', value: r.temperature },
-      { label: 'عدد العمالة', value: r.manpower_count ? PW.num(r.manpower_count) : null, num: true },
-      { label: 'مهندس الموقع', value: r.site_engineer },
+    const photos = r.photos || [];
+    PW.openSheet(PW.sheetHead(`التقرير اليومي ${r.report_no || ''}`, `تاريخ التقرير ${PW.date(r.date)}`, 'fa-sun') + PW.fields([
+      { label: 'تاريخ التقرير', value: PW.date(r.date), num: true },
+      { label: 'نسبة التقدم اليومية', value: r.daily_progress_pct === null || r.daily_progress_pct === undefined ? null : `${PW.num(r.daily_progress_pct, 2)}%`, num: true },
       { label: 'الأعمال المنفذة', value: r.work_performed, wide: true },
-      { label: 'المواد الموردة', value: r.materials_received, wide: true },
+      { label: 'عدد العمال', value: r.manpower_count ? PW.num(r.manpower_count) : null, num: true },
+      { label: 'الطقس', value: r.weather },
+      { label: 'المعدات المستخدمة', value: r.equipment_summary, wide: true },
+      { label: 'المواد المستلمة', value: r.materials_received, wide: true }
+    ]) + (photos.length ? `
+      <h3 style="color:#fff;font-size:.92rem;margin:4px 0 8px"><i class="fa-solid fa-camera" style="color:var(--gold)"></i> صور الموقع (${photos.length})</h3>
+      <div class="pw-photos" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px">
+        ${photos.map(p => `<button type="button" data-photo="${p.id}" data-report="${r.id}" style="padding:0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--bg-card);aspect-ratio:4/3;cursor:pointer" aria-label="${PW.esc(p.file_name)}">
+          <img alt="${PW.esc(p.file_name)}" style="width:100%;height:100%;object-fit:cover;display:block">
+        </button>`).join('')}
+      </div>` : '') + PW.fields([
+      { label: 'الملاحظات والعوائق', value: r.delays_obstacles, wide: true },
       { label: 'ملاحظات السلامة', value: r.safety_notes, wide: true },
-      { label: 'المعوقات والتأخير', value: r.delays_obstacles, wide: true }
+      { label: 'خطة العمل لليوم التالي', value: r.next_day_plan, wide: true },
+      { label: 'مهندس الموقع', value: r.site_engineer }
     ]));
+    loadSitePhotos(r.id);
   }
 
+  // الصور محمية بتوكن العميل، فتُجلب ثم تُعرض كـ blob
+  const photoCache = new Map();
+  async function photoUrl(reportId, photoId) {
+    const key = `${reportId}:${photoId}`;
+    if (photoCache.has(key)) return photoCache.get(key);
+    const token = await window.SecureStorage.get('token');
+    const res = await fetch(`${ClientAPI.getBaseUrl()}/api/client-portal/daily-reports/${encodeURIComponent(reportId)}/photos/${encodeURIComponent(photoId)}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error('تعذر تحميل الصورة');
+    const url = URL.createObjectURL(await res.blob());
+    photoCache.set(key, url);
+    return url;
+  }
+  async function loadSitePhotos(reportId) {
+    for (const btn of document.querySelectorAll(`#pwSheet [data-photo][data-report="${reportId}"]`)) {
+      try { btn.querySelector('img').src = await photoUrl(reportId, btn.dataset.photo); } catch { btn.querySelector('img').alt = 'تعذر تحميل الصورة'; }
+    }
+  }
+  async function openPhoto(btn) {
+    try {
+      const url = await photoUrl(btn.dataset.report, btn.dataset.photo);
+      const box = document.createElement('div');
+      box.style.cssText = 'position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:12px';
+      box.innerHTML = `<img src="${url}" alt="" style="max-width:100%;max-height:100%;border-radius:10px"><button type="button" aria-label="إغلاق" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;width:42px;height:42px;border-radius:12px;border:0;background:#fff;font-size:1.2rem">✕</button>`;
+      box.addEventListener('click', () => box.remove());
+      document.body.appendChild(box);
+    } catch (err) { ClientApp.showToast(err.message, 'error'); }
+  }
+
+  // التقرير الأسبوعي: ملخص الإنجاز، المخطط مقابل الفعلي، الأعمال المتأخرة، خطة الأسبوع القادم
   function openWeekly(id) {
     const r = (WS.reports.weekly || []).find(x => String(x.id) === String(id));
     if (!r) return;
-    PW.openSheet(PW.sheetHead(`التقرير الأسبوعي (${r.week_no || r.report_no})`, `${PW.date(r.date_from)} ← ${PW.date(r.date_to)}`, 'fa-file-lines') + PW.fields([
-      { label: 'الإنجاز المخطط', value: PW.pct(r.planned_progress_pct), num: true },
-      { label: 'الإنجاز الفعلي', value: PW.pct(r.actual_progress_pct), num: true },
-      { label: 'الأعمال المنجزة', value: r.achievements_summary, wide: true },
+    const planned = Number(r.planned_progress_pct) || 0, actual = Number(r.actual_progress_pct) || 0, v = Math.round((actual - planned) * 10) / 10;
+    PW.openSheet(PW.sheetHead(`التقرير الأسبوعي (${r.week_no || r.report_no})`, `${PW.date(r.date_from)} ← ${PW.date(r.date_to)}`, 'fa-file-lines') + `
+      <div class="pw-card">
+        <h3><i class="fa-solid fa-scale-balanced"></i> مقارنة المخطط بالفعلي</h3>
+        <div class="pw-mini-stats">
+          <div><b style="color:#93C5FD">${PW.pct(planned)}</b><small>المخطط</small></div>
+          <div><b style="color:var(--gold)">${PW.pct(actual)}</b><small>الفعلي</small></div>
+          <div><b style="color:${v < 0 ? '#F87171' : '#34D399'}">${v > 0 ? '+' : ''}${v}%</b><small>${v < 0 ? 'متأخر عن المخطط' : 'مطابق أو متقدم'}</small></div>
+        </div>
+        <div class="pw-ratio" style="margin-top:4px"><span>المخطط</span><span class="pw-bar"><span style="width:${PW.clamp(planned)}%;background:#3B82F6"></span></span></div>
+        <div class="pw-ratio" style="margin-top:6px"><span>الفعلي</span><span class="pw-bar"><span style="width:${PW.clamp(actual)}%"></span></span></div>
+      </div>` + PW.fields([
+      { label: 'ملخص الإنجاز', value: r.achievements_summary, wide: true },
+      { label: 'الأعمال المتأخرة', value: r.delayed_works, wide: true },
       { label: 'خطة الأسبوع القادم', value: r.next_week_plan, wide: true },
       { label: 'القضايا الحرجة', value: r.critical_issues, wide: true },
       { label: 'أعدّه', value: r.prepared_by },
@@ -711,9 +763,10 @@
 
   // تفويض الأحداث: كل الأزرار تعمل بعد إعادة الرسم دون ربط جديد
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file]');
+    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo]');
     if (!t) return;
     if (t.dataset.file) { downloadInvoiceFile(t); return; }
+    if (t.dataset.photo) { openPhoto(t); return; }
     if (t.dataset.chip) {
       ui[t.dataset.chip] = t.dataset.value;
       if (t.dataset.chip === 'documents') ui.docFolder = null;
