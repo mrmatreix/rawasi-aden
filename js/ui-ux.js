@@ -794,8 +794,11 @@
           if (open.kind === 'projectHub' || open.kind === 'ipc') {
             await App.navigate('projectHub');
             if (typeof ProjectHub !== 'undefined' && ProjectHub.openProject) {
-              await ProjectHub.openProject(open.project_id, open.kind === 'ipc' ? 'invoices' : open.tab);
+              const tab = open.kind === 'ipc' ? 'invoices' : open.tab;
+              await ProjectHub.openProject(open.project_id, tab);
               if (open.kind === 'ipc' && ProjectHub.viewIpcDetails) await ProjectHub.viewIpcDetails(open.id);
+              // انزل إلى القسم المفتوح بدل ترك المستخدم أعلى بطاقة المشروع
+              else setTimeout(() => document.getElementById('hubPane_' + tab)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
             }
           } else if (open.kind === 'journal') {
             await App.navigate('journal');
