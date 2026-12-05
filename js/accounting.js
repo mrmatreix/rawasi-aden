@@ -162,7 +162,7 @@ const Accounting = {
     const byId = new Map([...(this.allAccounts || []), ...(this.accounts || [])].map(account => [String(account.id), account]));
     return (this.accounts || []).filter(account => {
       if (kind !== 'expense' && kind !== 'receipt') return true;
-      let receiptAllowed = false;
+      // سند القبض: أي حساب غير نقدي (ذمم العملاء، الدفعات المقدمة، المحتجزات، الإيرادات)؛ الصندوق والبنك طرف التسوية فقط
       const seen = new Set();
       for (let current = account; current && !seen.has(current); current = byId.get(String(current.parent_id))) {
         seen.add(current);
@@ -171,9 +171,9 @@ const Accounting = {
         const code = String(current.code || current.account_code || '');
         const revenue = /ايراد|revenue|income/.test(text) || code.startsWith('4');
         if (kind === 'expense' && revenue) return false;
-        if (revenue || code.startsWith('11101') || code.startsWith('11102') || ['cash', 'bank'].includes(current.analytical_type)) receiptAllowed = true;
+        if (kind === 'receipt' && (code.startsWith('11101') || code.startsWith('11102') || ['cash', 'bank'].includes(current.analytical_type))) return false;
       }
-      return kind === 'receipt' ? receiptAllowed : true;
+      return true;
     });
   },
 
@@ -340,6 +340,26 @@ const Accounting = {
     }
   },
 
+  // يختار الحساب الواجب لسند القبض من الخادم (تحصيل مستخلص ← ذمم العميل، دفعة مقدمة ← الدفعات المقدمة، إفراج محتجز ← المحتجزات)
+  async applyRequiredReceiptAccount() {
+    const select = document.getElementById('modalRcAccountSelect');
+    if (!select) return;
+    const category = document.getElementById('modalRcCategory')?.value || 'general';
+    const billId = document.getElementById('modalRcBillSelect')?.value || '';
+    const clientId = document.getElementById('modalRcClientSelect')?.value || '';
+    try {
+      const params = new URLSearchParams({ category, bill_id: billId, client_id: clientId });
+      const json = await fetch('/api/payments/receipt-account?' + params).then(r => r.json());
+      const account = json?.success ? json.data : null;
+      if (!account) { select.disabled = false; return; }
+      if (![...select.options].some(o => String(o.value) === String(account.id))) select.add(new Option(`${account.code} - ${account.name}`, account.id));
+      select.value = String(account.id);
+      select.disabled = true;
+    } catch (err) {
+      select.disabled = false;
+    }
+  },
+
   onReceiptCategoryChange(category) {
     const billRow = document.getElementById('modalRcBillRow');
     const notes = document.getElementById('modalRcNotes');
@@ -352,6 +372,7 @@ const Accounting = {
     } else {
       if (billRow) billRow.style.display = 'block';
     }
+    this.applyRequiredReceiptAccount();
   },
 
   // مزامنة حقول الشاشات السريعة في لوحة التحكم عند اختيار المشروع
@@ -576,6 +597,7 @@ const Accounting = {
   },
 
   onReceiptBillChange(billId) {
+    this.applyRequiredReceiptAccount();
     if (!billId) return;
     const bill = (this.receiptClientBills || []).find(b => b.id == billId);
     if (!bill) return;
@@ -1003,11 +1025,35 @@ const Accounting = {
   // ================== تفقيط الأرقام وتحويلها إلى كلمات عربية ==================
   tafqeet(num, currency = 'ر.ي') {
     if (!num || isNaN(num) || Number(num) <= 0) return '';
-    if (typeof window !== 'undefined' && typeof window.Tafqeet === 'function') {
-      const words = window.Tafqeet(num, currency);
-      return words ? `فقط ${words} لا غير` : '';
+    // window.Tafqeet يعيد العبارة كاملة «فقط ... لا غير»؛ نزيل أي تغليف ثم نغلّف مرة واحدة فقط حتى لا تتكرر الكلمات
+    let words = (typeof window !== 'undefined' && typeof window.Tafqeet === 'function')
+      ? String(window.Tafqeet(num, currency) || '')
+      : `${App.formatNumber(num)} ${currency}`;
+    words = words.trim().replace(/^(?:فقط[:\s]*)+/, '').replace(/(?:\s*لا غير)+\.?$/, '').trim();
+    return words ? `فقط ${words} لا غير` : '';
+  },
+
+  // ترويسة السندات: الترويسة الرسمية للشركة (الشعار والاسم وبيانات الطباعة) كما في معاينة إعدادات الطباعة،
+  // مع الرجوع للترويسة البسيطة القديمة إن لم تكن وحدة الإعدادات محمّلة
+  voucherHeader({ title, copyLabel = '', number, date, cfg, fallbackHtml }) {
+    if (typeof Settings !== 'undefined' && typeof Settings.renderReportHeader === 'function') {
+      const fullTitle = copyLabel ? `${title} (${copyLabel})` : title;
+      // الترويسة تعيد تسمية أول بند تاريخ بلا وقت إلى «تاريخ ووقت الطباعة» أو تضيف هذا البند تلقائياً؛
+      // لذلك نمرّر بنداً مؤقتاً للطباعة قبل تاريخ السند ثم نحذفه من الناتج، فلا يظهر وقت الطباعة على السند
+      const PRINT_TIME_LABEL = 'تاريخ ووقت الطباعة';
+      const html = Settings.renderReportHeader(fullTitle, [
+        { label: 'رقم السند', val: number },
+        { label: PRINT_TIME_LABEL, val: '00:00' },
+        { label: 'تاريخ السند', val: date }
+      ], cfg);
+      const tpl = document.createElement('template');
+      tpl.innerHTML = html;
+      tpl.content.querySelectorAll('.doc-info > div').forEach(div => {
+        if (div.textContent.trim().startsWith(PRINT_TIME_LABEL)) div.remove();
+      });
+      return tpl.innerHTML;
     }
-    return `فقط ${App.formatNumber(num)} ${currency} لا غير`;
+    return fallbackHtml;
   },
 
   // جلب الأرقام التسلسلية التالية لجميع السندات والقيود مباشرة داخل الشاشة
@@ -1226,6 +1272,7 @@ const Accounting = {
       this.handlePaymentMethodChange(payMethodSelect, 'modalRcCheckRow');
     }
 
+    await this.applyRequiredReceiptAccount();
     App.openModal('newReceiptModal');
   },
 
@@ -2034,7 +2081,14 @@ const Accounting = {
     const renderSingleVoucher = (copyLabel = '') => `
       <div class="letterhead-content-wrap" style="${isDual ? 'min-height: auto; padding: 4px 0;' : ''}">
         <div>
-          <!-- ترويسة نوع السند وبياناته -->
+          <!-- ترويسة الشركة الرسمية ونوع السند وبياناته -->
+          ${this.voucherHeader({
+            title: titleText,
+            copyLabel,
+            number: info.receipt_no || ('PV-' + Date.now().toString().slice(-4)),
+            date: info.date || new Date().toISOString().split('T')[0],
+            cfg,
+            fallbackHtml: `
           <div class="letterhead-doc-header" style="border-bottom-color: #dc2626;">
             <div class="letterhead-doc-title-badge" style="background: linear-gradient(135deg, #7f1d1d, #991b1b); border-right-color: #ef4444;">
               ${titleText} ${copyLabel ? `<span style="font-size:0.75rem; font-weight:normal;">(${copyLabel})</span>` : ''}
@@ -2044,7 +2098,8 @@ const Accounting = {
               <div class="letterhead-doc-meta-item">التاريخ والوقت: <strong>${info.date || new Date().toISOString().split('T')[0]} - ${new Date().toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' })}</strong></div>
               <div class="letterhead-doc-meta-item">المستخدم المسجل: <strong>${(typeof Settings !== 'undefined' && Settings.getCurrentUserName) ? Settings.getCurrentUserName() : 'علوي محمد باعبيد'}</strong></div>
             </div>
-          </div>
+          </div>`
+          })}
 
           <!-- بطاقة المبلغ المالي -->
           <div class="voucher-amount-card" style="border-color: #ef4444; background: #fff5f5; ${isDual ? 'padding: 6px 12px; margin: 6px 0 8px 0;' : ''}">
@@ -2052,7 +2107,7 @@ const Accounting = {
               <span style="font-size: 0.95rem; color: #475569; font-weight: bold; margin-left: 8px;">المبلغ المصروف:</span>
               <span class="voucher-amount-value" style="color: #dc2626;">${App.formatNumber(info.amount)} ${currLabel}</span>
             </div>
-            ${showTafqeet ? `<div class="voucher-amount-words" style="color: #991b1b;">فقط: ${words} لا غير.</div>` : ''}
+            ${showTafqeet ? `<div class="voucher-amount-words" style="color: #991b1b;">${words}.</div>` : ''}
           </div>
 
           <!-- جدول تفاصيل وبيانات السند -->
@@ -2193,7 +2248,7 @@ const Accounting = {
               <span style="font-size: 0.95rem; color: #475569; font-weight: bold; margin-left: 8px;">مبلغ العهدة / التصفية:</span>
               <span class="voucher-amount-value" style="color: ${accentColor};">${App.formatNumber(info.total_amount)} ${currLabel}</span>
             </div>
-            ${words ? `<div class="voucher-amount-words">فقط: ${words} لا غير.</div>` : ''}
+            ${words ? `<div class="voucher-amount-words">${words}.</div>` : ''}
           </div>
 
           <table class="voucher-grid-table" style="${isDual ? 'margin-bottom: 6px;' : ''}">
@@ -2348,7 +2403,15 @@ const Accounting = {
     const renderSingleVoucher = (copyLabel = '') => `
       <div class="letterhead-content-wrap" style="${isDual ? 'min-height: auto; padding: 4px 0;' : ''}">
         <div>
-          <!-- ترويسة نوع السند وبياناته -->
+          <!-- ترويسة الشركة الرسمية ونوع السند وبياناته -->
+          ${this.voucherHeader({
+            title: titleText,
+            copyLabel,
+            number: info.receipt_no || ('RC-' + Date.now().toString().slice(-4)),
+            date: info.date || new Date().toISOString().split('T')[0],
+            // سند القبض يعرض رقم الهاتف فقط في سطر الاتصال، دون رقم السجل التجاري والرقم الضريبي
+            cfg: Object.assign({}, cfg, { tax_no: '' }),
+            fallbackHtml: `
           <div class="letterhead-doc-header" style="border-bottom-color: ${accentColor};">
             <div class="letterhead-doc-title-badge" style="border-right-color: ${accentColor};">
               ${titleText} ${copyLabel ? `<span style="font-size:0.75rem; font-weight:normal;">(${copyLabel})</span>` : ''}
@@ -2358,7 +2421,8 @@ const Accounting = {
               <div class="letterhead-doc-meta-item">التاريخ والوقت: <strong>${info.date || new Date().toISOString().split('T')[0]} - ${new Date().toLocaleTimeString('ar-YE', { hour: '2-digit', minute: '2-digit' })}</strong></div>
               <div class="letterhead-doc-meta-item">المستخدم المسجل: <strong>${(typeof Settings !== 'undefined' && Settings.getCurrentUserName) ? Settings.getCurrentUserName() : 'علوي محمد باعبيد'}</strong></div>
             </div>
-          </div>
+          </div>`
+          })}
 
           <!-- بطاقة المبلغ المالي -->
           <div class="voucher-amount-card" style="border-color: ${accentColor}; ${isDual ? 'padding: 6px 12px; margin: 6px 0 8px 0;' : ''}">
@@ -2366,7 +2430,7 @@ const Accounting = {
               <span style="font-size: 0.95rem; color: #475569; font-weight: bold; margin-left: 8px;">المبلغ المقبوض:</span>
               <span class="voucher-amount-value">${App.formatNumber(info.amount)} ${currLabel}</span>
             </div>
-            ${showTafqeet ? `<div class="voucher-amount-words">فقط: ${words} لا غير.</div>` : ''}
+            ${showTafqeet ? `<div class="voucher-amount-words">${words}.</div>` : ''}
           </div>
 
           <!-- جدول تفاصيل وبيانات السند -->
@@ -4178,7 +4242,7 @@ const Accounting = {
             </table>
 
             <div style="margin-top: 10px; font-size: 0.85rem; color: #475569;">
-              <strong>المبلغ كتابة: </strong> فقط: ${words} لا غير.
+              <strong>المبلغ كتابة: </strong> ${words}.
             </div>
           </div>
 
@@ -5363,7 +5427,7 @@ const Accounting = {
 
     if (!periodId) return;
     if (!password || !password.trim()) {
-      if (window.UI && UI.Toast) UI.Toast.error('يرجى إدخال كلمة مرور المدير لإقرار إقفال الفترة');
+      if (window.UI && UI.Toast) UI.Toast.error('يرجى إدخال كلمة مرور حسابك لتأكيد إقفال الفترة');
       return;
     }
 
@@ -5373,9 +5437,15 @@ const Accounting = {
       const res = await fetch(`/api/accounting/periods/${periodId}/close`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ manager_password: password.trim(), notes: notes?.trim() })
+        body: JSON.stringify({ password: password.trim(), notes: notes?.trim() })
       });
-      const json = await res.json();
+      let json = await res.json();
+      // الفترة تتضمن نهاية السنة: يُرحَّل قيد الإقفال السنوي (الإيرادات والمصروفات إلى الأرباح المحتجزة) ثم يُعاد الإقفال
+      if (!json.success && json.code === 'YEAR_CLOSING_REQUIRED' && await UIDialog.confirm(`${json.message}\n\nترحيل قيد الإقفال السنوي لسنة ${json.fiscal_year} الآن ثم إقفال الفترة؟`)) {
+        const yc = await fetch(`/api/accounting/fiscal-years/${json.fiscal_year}/closing`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: password.trim() }) }).then(r => r.json());
+        if (!yc.success) json = yc;
+        else json = await fetch(`/api/accounting/periods/${periodId}/close`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: password.trim(), notes: notes?.trim() }) }).then(r => r.json());
+      }
 
       if (json.success) {
         if (window.UI && UI.Toast) UI.Toast.success(json.message);

@@ -522,3 +522,14 @@ test('RFI - يحسب حالة التأخر في الرد', async () => {
   const overdue = rfis[0];
   assert.ok(new Date(overdue.required_response_date) < new Date(), 'يجب أن يكون تاريخ الرد قد انتهى');
 });
+
+test('سجلات الحوكمة - الحقول الاختيارية الفارغة لا تُسقط الحفظ (خطر، مطالبة، NCR، RFI)', async () => {
+  const risk = await ctrl.addRisk(testProjectId, { title: 'خطر بدون وصف', probability: 2, impact: 3 }, testUserId);
+  assert.ok(risk.id);
+  const claim = await ctrl.addClaim(testProjectId, { claim_type: 'تمديد_وقت', title: 'مطالبة بدون وصف' }, testUserId);
+  assert.ok(claim.id);
+  const ncr = await ctrl.addNCR(testProjectId, { title: 'عدم مطابقة', description: 'تشققات في الصبة' }, testUserId);
+  assert.ok(ncr.id);
+  const rfi = await ctrl.addRFI(testProjectId, { subject: 'استفسار عن تسليح الميدة' }, testUserId);
+  assert.ok(rfi.id);
+});

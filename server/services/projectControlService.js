@@ -717,7 +717,7 @@ const RiskClaimsEngine = {
           owner_id, treatment_type, treatment_plan, status, review_date,
           created_by, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,datetime('now'),datetime('now'))`,
-      [projectId, title, description, category || 'general',
+      [projectId, title, description ?? null, category || 'general',
        probability, impact, riskScore, rating.rating,
        financial_impact || 0, schedule_impact_days || 0,
        owner_id || null, treatment_type || 'mitigate', treatment_plan || null,
@@ -745,10 +745,10 @@ const RiskClaimsEngine = {
           submitted_date, responsible_party, supporting_docs, priority,
           status, created_by, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,'مفتوح',?,datetime('now'),datetime('now'))`,
-      [projectId, claim_type, title, description,
+      [projectId, claim_type, title, description ?? null,
        claimed_amount || 0, claimed_days || 0,
        submitted_date || new Date().toISOString().split('T')[0],
-       responsible_party, supporting_docs || null, priority || 'medium', userId]
+       responsible_party ?? null, supporting_docs || null, priority || 'medium', userId]
     );
 
     await logAudit(null, {
@@ -767,8 +767,8 @@ const RiskClaimsEngine = {
          (project_id, title, description, location, responsible_party, severity,
           root_cause, corrective_action, due_date, status, reported_by, reported_date, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,'مفتوح',?,date('now'),datetime('now'))`,
-      [projectId, title, description, location, responsible_party,
-       severity || 'medium', root_cause, corrective_action, due_date, userId]
+      [projectId, title, description, location ?? null, responsible_party ?? null,
+       severity || 'medium', root_cause ?? null, corrective_action ?? null, due_date ?? null, userId]
     );
 
     await logAudit(null, {
@@ -787,8 +787,8 @@ const RiskClaimsEngine = {
          (project_id, subject, description, submitted_to, required_response_date,
           discipline, priority, status, submitted_by, submitted_date, created_at)
        VALUES (?,?,?,?,?,?,?,'معلق',?,date('now'),datetime('now'))`,
-      [projectId, subject, description, submitted_to, required_response_date,
-       discipline, priority || 'normal', userId]
+      [projectId, subject, description ?? null, submitted_to ?? null, required_response_date ?? null,
+       discipline ?? null, priority || 'normal', userId]
     );
 
     await logAudit(null, {

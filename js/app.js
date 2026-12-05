@@ -3,7 +3,7 @@
  */
 
 const App = {
-  assetVersion: '1.0.0.20261025-djqd',
+  assetVersion: '1.0.0.20261205-zz8r',
   activeView: 'dashboard',
   dbStatus: null,
 
@@ -11,20 +11,20 @@ const App = {
   // ⚡ سجل مسارات الوحدات للتحميل الكسول عند الطلب (Code Splitting)
   // ============================================================
   _moduleRegistry: {
-    projectSetup: 'js/project-setup.js?v=1.0.0.20261025-djqd',
-    tafqeet: 'js/tafqeet.js?v=1.0.0.20261025-djqd',
-    projects: 'js/projects.js?v=1.0.0.20261025-djqd',
-    projectHub: 'js/project_hub.js?v=1.0.0.20261025-djqd',
-    projectControl: 'js/project_control_ui.js?v=1.0.0.20261025-djqd',
-    journalPosting: 'js/journal-posting.js?v=1.0.0.20261025-djqd',
-    accounting: 'js/accounting.js?v=1.0.0.20261025-djqd',
-    hr: 'js/hr.js?v=1.0.0.20261025-djqd',
-    reports: 'js/reports.js?v=1.0.0.20261025-djqd',
-    inventory: 'js/inventory.js?v=1.0.0.20261025-djqd',
-    projectCloseout: 'js/project_closeout.js?v=1.0.0.20261025-djqd',
-    settings: 'js/settings.js?v=client-separation-20261114',
-    excelExport: 'js/excel-export.js?v=1.0.0.20261025-djqd',
-    contractsCashflow: 'js/contracts_cashflow.js?v=1.0.0.20261025-djqd'
+    projectSetup: 'js/project-setup.js?v=1.0.0.20261205-zz8r',
+    tafqeet: 'js/tafqeet.js?v=1.0.0.20261205-zz8r',
+    projects: 'js/projects.js?v=1.0.0.20261205-zz8r',
+    projectHub: 'js/project_hub.js?v=1.0.0.20261205-zz8r',
+    projectControl: 'js/project_control_ui.js?v=1.0.0.20261205-zz8r',
+    journalPosting: 'js/journal-posting.js?v=1.0.0.20261205-zz8r',
+    accounting: 'js/accounting.js?v=1.0.0.20261205-zz8r',
+    hr: 'js/hr.js?v=1.0.0.20261205-zz8r',
+    reports: 'js/reports.js?v=1.0.0.20261205-zz8r',
+    inventory: 'js/inventory.js?v=1.0.0.20261205-zz8r',
+    projectCloseout: 'js/project_closeout.js?v=1.0.0.20261205-zz8r',
+    settings: 'js/settings.js?v=1.0.0.20261205-zz8r',
+    excelExport: 'js/excel-export.js?v=1.0.0.20261205-zz8r',
+    contractsCashflow: 'js/contracts_cashflow.js?v=1.0.0.20261205-zz8r'
   },
   _loadedModules: {},
   _loadingPromises: {},
@@ -54,6 +54,7 @@ const App = {
       script.async = true;
       script.onload = () => {
         this._loadedModules[name] = true;
+        if (typeof Auth !== 'undefined' && Auth.guardPrintFunctions) Auth.guardPrintFunctions();
         console.log(`⚡ [CodeSplitting] تم تحميل الوحدة بنجاح: ${name}`);
         resolve();
       };
@@ -103,6 +104,8 @@ const App = {
       await this.loadModule(mod);
     }
     if(modules.length&&typeof Settings!=='undefined'&&!Settings._printSettingsLoaded)await Settings.loadPrintSettings();
+    // الطباعة تتطلب صلاحية التصدير: لفّ دوال الطباعة في الوحدات المحمّلة (بما فيها المضمّنة في الصفحة)
+    if (typeof Auth !== 'undefined' && Auth.guardPrintFunctions) Auth.guardPrintFunctions();
   },
 
   // التحميل الكسول المسبق في أوقات خمول المتصفح (Idle Preload)
@@ -343,6 +346,70 @@ const App = {
 
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', isLight ? '#f5f7fa' : '#08111f');
+    this.LightContrast.setEnabled(isLight);
+  },
+
+  // الوضع النهاري: أي نص أبيض/فاتح يقع على خلفية فاتحة يتحول إلى الأسود.
+  // لا يمس النصوص فوق خلفيات ملونة أو متدرجة (الأزرار والشارات) لأنها مقروءة أصلاً.
+  LightContrast: {
+    CLASS: 'lm-dark-text',
+    enabled: false,
+    observer: null,
+    timer: null,
+    parse(c) {
+      const m = /rgba?\(([^)]+)\)/.exec(c || '');
+      if (!m) return null;
+      const p = m[1].split(/[,\s/]+/).filter(Boolean).map(parseFloat);
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    },
+    lum({ r, g, b }) {
+      const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    },
+    // الخلفية الفعلية خلف العنصر: أول لون معتم في سلسلة الآباء؛ null إذا كانت متدرجة أو صورة
+    background(el) {
+      for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.backgroundImage && s.backgroundImage !== 'none') return null;
+        const c = this.parse(s.backgroundColor);
+        if (c && c.a >= 0.5) return c;
+      }
+      return { r: 255, g: 255, b: 255, a: 1 };
+    },
+    fix(root) {
+      if (!this.enabled) return;
+      const scope = root && root.querySelectorAll ? root : document.body;
+      if (!scope) return;
+      const nodes = scope === document.body ? scope.querySelectorAll('*') : [scope, ...scope.querySelectorAll('*')];
+      for (const el of nodes) {
+        if (el.classList.contains(this.CLASS) || /^(SCRIPT|STYLE|SVG|PATH|IMG|CANVAS|VIDEO|OPTION)$/i.test(el.tagName)) continue;
+        const isField = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|range|color|file|hidden|button|submit|reset|image)$/i.test(el.type || '');
+        if (!isField && !Array.prototype.some.call(el.childNodes, n => n.nodeType === 3 && n.textContent.trim())) continue;
+        const fg = this.parse(getComputedStyle(el).color);
+        if (!fg || fg.a < 0.3 || this.lum(fg) < 0.5) continue;
+        const bg = this.background(el);
+        if (bg && this.lum(bg) > 0.45) el.classList.add(this.CLASS);
+      }
+    },
+    schedule(root) {
+      if (!this.enabled) return;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.fix(root), 120);
+    },
+    setEnabled(on) {
+      this.enabled = !!on;
+      if (!on) {
+        if (this.observer) { this.observer.disconnect(); this.observer = null; }
+        document.querySelectorAll('.' + this.CLASS).forEach(el => el.classList.remove(this.CLASS));
+        return;
+      }
+      if (!document.body) return;
+      this.schedule();
+      if (!this.observer && window.MutationObserver) {
+        this.observer = new MutationObserver(() => this.schedule());
+        this.observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+      }
+    }
   },
 
   // التحكم بالقوائم الشجرية المنسدلة (Accordion Groups)
@@ -2387,13 +2454,7 @@ const App = {
                                     <td style="color: var(--accent-green);">${this.formatNumber(paid)}</td>
                                     <td style="font-weight: 700; color: ${rem > 0 ? 'var(--accent-red)' : 'var(--text-secondary)'};">${this.formatNumber(rem)}</td>
                                     <td><span class="badge" style="color: ${statusColor}; border: 1px solid ${statusColor}; font-size: 0.7rem;">${b.status || (isFullyPaid ? 'محصل كامل' : 'معتمد')}</span></td>
-                                    <td style="text-align: center;">
-                                      ${!isFullyPaid ? `
-                                        <button class="btn btn-primary btn-xs" onclick="App.quickCollectForBill(${b.id}, ${clientId}, ${p.id}, ${rem}, '${b.bill_no}')" style="background: var(--accent-green); border-color: var(--accent-green);">
-                                          قبض دفعة
-                                        </button>
-                                      ` : '<span style="color: var(--accent-green); font-size: 0.72rem;">✓ تم السداد</span>'}
-                                    </td>
+                                    <td style="text-align: center;">${this.billActionsHtml(b, clientId, p.id, rem, isFullyPaid)}</td>
                                   </tr>
                                 `;
                               }).join('')}
@@ -2465,13 +2526,7 @@ const App = {
           <td style="color: var(--accent-green);">${this.formatNumber(paid)}</td>
           <td style="font-weight: 800; color: ${rem > 0 ? 'var(--accent-red)' : 'var(--text-secondary)'};">${this.formatNumber(rem)}</td>
           <td><span class="badge" style="color: ${statusColor}; border: 1px solid ${statusColor};">${b.status || (isFullyPaid ? 'محصل كامل' : 'معتمد')}</span></td>
-          <td style="text-align: center;">
-            ${!isFullyPaid ? `
-              <button class="btn btn-primary btn-xs" onclick="App.quickCollectForBill(${b.id}, ${clientId}, ${b.project_id}, ${rem}, '${b.bill_no}')">
-                قبض دفعة
-              </button>
-            ` : '<span style="color: var(--accent-green); font-size: 0.78rem;">✓ تم التحصيل</span>'}
-          </td>
+          <td style="text-align: center;">${this.billActionsHtml(b, clientId, b.project_id, rem, isFullyPaid)}</td>
         </tr>
       `;
     }).join('');
@@ -2627,6 +2682,40 @@ const App = {
         await Reports.fetchFullClientStatement(clientId);
       }
     }
+  },
+
+  // دورة المستخلص: مسودة ← اعتماد (مستخدم غير المنشئ) ← ترحيل ← تحصيل
+  billActionsHtml(b, clientId, projectId, rem, isFullyPaid) {
+    const postedStatuses = ['posted', 'معتمد', 'محصل جزئي', 'محصل كامل', 'closed'];
+    if (b.status === 'draft' || b.status === 'under_review') {
+      return `<button class="btn btn-secondary btn-xs" onclick="App.approveBill(${b.id}, ${clientId})">اعتماد</button>`;
+    }
+    if (b.status === 'approved') {
+      return `<button class="btn btn-primary btn-xs" onclick="App.postBill(${b.id}, ${clientId})">ترحيل للأستاذ</button>`;
+    }
+    if (!postedStatuses.includes(b.status)) return '<span style="color: var(--text-secondary); font-size: 0.72rem;">-</span>';
+    if (isFullyPaid) return '<span style="color: var(--accent-green); font-size: 0.72rem;">✓ تم التحصيل</span>';
+    return `<button class="btn btn-primary btn-xs" onclick="App.quickCollectForBill(${b.id}, ${clientId}, ${projectId}, ${rem}, '${b.bill_no}')" style="background: var(--accent-green); border-color: var(--accent-green);">قبض دفعة</button>`;
+  },
+
+  async billWorkflowAction(billId, clientId, action, confirmText) {
+    if (confirmText && !(await UIDialog.confirm(confirmText))) return;
+    try {
+      const res = await fetch(`/api/billing/${billId}/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) });
+      const json = await res.json();
+      this.showToast(json.message || (json.success ? 'تم' : 'تعذر تنفيذ العملية'), json.success ? 'success' : 'error');
+      if (json.success && clientId) this.openClientChainModal(clientId);
+    } catch (err) {
+      this.showToast('خطأ في الاتصال بالخادم', 'error');
+    }
+  },
+
+  approveBill(billId, clientId) {
+    return this.billWorkflowAction(billId, clientId, 'approve', 'اعتماد المستخلص؟ لا يجوز لمنشئ المستخلص اعتماده بنفسه.');
+  },
+
+  postBill(billId, clientId) {
+    return this.billWorkflowAction(billId, clientId, 'post', 'ترحيل المستخلص إلى دفتر الأستاذ؟ بعد الترحيل لا يُعدَّل إلا بقيد عكسي.');
   },
 
   async quickCollectForBill(billId, clientId, projectId, remainingAmount, billNo) {
@@ -2900,7 +2989,7 @@ const App = {
 
       const json = await res.json();
       if (json.success) {
-        this.showToast(isInvoice ? `تم حفظ الفاتورة كمسودة (${json.bill_no || autoNo})` : `تم إصدار المستخلص بنجاح (${autoNo}) وتحديث رصيد العميل ونسبة الإنجاز آلياً 📑`, 'success');
+        this.showToast(json.message || `تم حفظ المستخلص كمسودة (${json.bill_no || autoNo}) بانتظار الاعتماد`, 'success');
         this.closeModal('newClientBillModal');
         this.loadClientsTable();
 
