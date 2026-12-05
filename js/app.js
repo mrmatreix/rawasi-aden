@@ -3,7 +3,7 @@
  */
 
 const App = {
-  assetVersion: '1.0.0.20261025-djqd',
+  assetVersion: '1.0.0.20261205-jcoo',
   activeView: 'dashboard',
   dbStatus: null,
 
@@ -11,20 +11,20 @@ const App = {
   // ⚡ سجل مسارات الوحدات للتحميل الكسول عند الطلب (Code Splitting)
   // ============================================================
   _moduleRegistry: {
-    projectSetup: 'js/project-setup.js?v=1.0.0.20261025-djqd',
-    tafqeet: 'js/tafqeet.js?v=1.0.0.20261025-djqd',
-    projects: 'js/projects.js?v=1.0.0.20261025-djqd',
-    projectHub: 'js/project_hub.js?v=1.0.0.20261025-djqd',
-    projectControl: 'js/project_control_ui.js?v=1.0.0.20261025-djqd',
-    journalPosting: 'js/journal-posting.js?v=1.0.0.20261025-djqd',
-    accounting: 'js/accounting.js?v=1.0.0.20261025-djqd',
-    hr: 'js/hr.js?v=1.0.0.20261025-djqd',
-    reports: 'js/reports.js?v=1.0.0.20261025-djqd',
-    inventory: 'js/inventory.js?v=1.0.0.20261025-djqd',
-    projectCloseout: 'js/project_closeout.js?v=1.0.0.20261025-djqd',
-    settings: 'js/settings.js?v=client-separation-20261114',
-    excelExport: 'js/excel-export.js?v=1.0.0.20261025-djqd',
-    contractsCashflow: 'js/contracts_cashflow.js?v=1.0.0.20261025-djqd'
+    projectSetup: 'js/project-setup.js?v=1.0.0.20261205-jcoo',
+    tafqeet: 'js/tafqeet.js?v=1.0.0.20261205-jcoo',
+    projects: 'js/projects.js?v=1.0.0.20261205-jcoo',
+    projectHub: 'js/project_hub.js?v=1.0.0.20261205-jcoo',
+    projectControl: 'js/project_control_ui.js?v=1.0.0.20261205-jcoo',
+    journalPosting: 'js/journal-posting.js?v=1.0.0.20261205-jcoo',
+    accounting: 'js/accounting.js?v=1.0.0.20261205-jcoo',
+    hr: 'js/hr.js?v=1.0.0.20261205-jcoo',
+    reports: 'js/reports.js?v=1.0.0.20261205-jcoo',
+    inventory: 'js/inventory.js?v=1.0.0.20261205-jcoo',
+    projectCloseout: 'js/project_closeout.js?v=1.0.0.20261205-jcoo',
+    settings: 'js/settings.js?v=1.0.0.20261205-jcoo',
+    excelExport: 'js/excel-export.js?v=1.0.0.20261205-jcoo',
+    contractsCashflow: 'js/contracts_cashflow.js?v=1.0.0.20261205-jcoo'
   },
   _loadedModules: {},
   _loadingPromises: {},
@@ -346,6 +346,70 @@ const App = {
 
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', isLight ? '#f5f7fa' : '#08111f');
+    this.LightContrast.setEnabled(isLight);
+  },
+
+  // الوضع النهاري: أي نص أبيض/فاتح يقع على خلفية فاتحة يتحول إلى الأسود.
+  // لا يمس النصوص فوق خلفيات ملونة أو متدرجة (الأزرار والشارات) لأنها مقروءة أصلاً.
+  LightContrast: {
+    CLASS: 'lm-dark-text',
+    enabled: false,
+    observer: null,
+    timer: null,
+    parse(c) {
+      const m = /rgba?\(([^)]+)\)/.exec(c || '');
+      if (!m) return null;
+      const p = m[1].split(/[,\s/]+/).filter(Boolean).map(parseFloat);
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    },
+    lum({ r, g, b }) {
+      const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    },
+    // الخلفية الفعلية خلف العنصر: أول لون معتم في سلسلة الآباء؛ null إذا كانت متدرجة أو صورة
+    background(el) {
+      for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+        const s = getComputedStyle(e);
+        if (s.backgroundImage && s.backgroundImage !== 'none') return null;
+        const c = this.parse(s.backgroundColor);
+        if (c && c.a >= 0.5) return c;
+      }
+      return { r: 255, g: 255, b: 255, a: 1 };
+    },
+    fix(root) {
+      if (!this.enabled) return;
+      const scope = root && root.querySelectorAll ? root : document.body;
+      if (!scope) return;
+      const nodes = scope === document.body ? scope.querySelectorAll('*') : [scope, ...scope.querySelectorAll('*')];
+      for (const el of nodes) {
+        if (el.classList.contains(this.CLASS) || /^(SCRIPT|STYLE|SVG|PATH|IMG|CANVAS|VIDEO|OPTION)$/i.test(el.tagName)) continue;
+        const isField = /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|range|color|file|hidden|button|submit|reset|image)$/i.test(el.type || '');
+        if (!isField && !Array.prototype.some.call(el.childNodes, n => n.nodeType === 3 && n.textContent.trim())) continue;
+        const fg = this.parse(getComputedStyle(el).color);
+        if (!fg || fg.a < 0.3 || this.lum(fg) < 0.5) continue;
+        const bg = this.background(el);
+        if (bg && this.lum(bg) > 0.45) el.classList.add(this.CLASS);
+      }
+    },
+    schedule(root) {
+      if (!this.enabled) return;
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.fix(root), 120);
+    },
+    setEnabled(on) {
+      this.enabled = !!on;
+      if (!on) {
+        if (this.observer) { this.observer.disconnect(); this.observer = null; }
+        document.querySelectorAll('.' + this.CLASS).forEach(el => el.classList.remove(this.CLASS));
+        return;
+      }
+      if (!document.body) return;
+      this.schedule();
+      if (!this.observer && window.MutationObserver) {
+        this.observer = new MutationObserver(() => this.schedule());
+        this.observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class'] });
+      }
+    }
   },
 
   // التحكم بالقوائم الشجرية المنسدلة (Accordion Groups)

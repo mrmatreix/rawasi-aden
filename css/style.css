@@ -859,6 +859,18 @@ body.system-theme .theme-icon-dark,
 body.system-theme .theme-icon-light { display: none; }
 body.system-theme .theme-icon-system { display: inline; }
 
+/* الوضع النهاري: النص الأبيض فوق خلفية فاتحة يصبح أسود (يُضاف الصنف تلقائياً من App.LightContrast) */
+html.light-mode .lm-dark-text,
+html.light-mode .lm-dark-text::placeholder { color: #111827 !important; }
+/* الشريط العلوي والتذييل يبقيان كحليين في الوضع النهاري، فنصوصهما تبقى فاتحة لتُقرأ */
+body.light-mode .app-header .guest-alerts-btn,
+body.light-mode .app-header .guest-alerts-btn * { color: #ffffff !important; }
+body.light-mode .app-header .header-search-placeholder,
+body.light-mode .app-header .header-search-kbd,
+body.light-mode .app-footer span:not(.badge) { color: #dbe4ef !important; }
+body.light-mode .app-header p,
+body.light-mode .app-footer #footerSlogan { color: #f2c94c !important; }
+
 /* تسلسل بصري موحّد: الذهب للإجراء الأساسي، والألوان الأخرى للحالة فقط. */
 .btn-primary { box-shadow: 0 4px 12px rgba(214, 173, 53, 0.18); }
 .kpi-card:hover, .panel-card:hover { border-color: color-mix(in srgb, var(--gold-primary) 42%, var(--card-border)); }
