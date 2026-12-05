@@ -378,14 +378,17 @@
     btn.disabled = true;
     try {
       const token = await window.SecureStorage.get('token');
-      const res = await fetch(`${ClientAPI.getBaseUrl()}/api/client-portal/invoices/${encodeURIComponent(btn.dataset.bill)}/attachments/${encodeURIComponent(btn.dataset.file)}`, {
+      const path = btn.dataset.drawing
+        ? `/api/client-portal/drawings/${encodeURIComponent(btn.dataset.drawing)}/file`
+        : `/api/client-portal/invoices/${encodeURIComponent(btn.dataset.bill)}/attachments/${encodeURIComponent(btn.dataset.file)}`;
+      const res = await fetch(`${ClientAPI.getBaseUrl()}${path}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       if (!res.ok) throw new Error('تعذر تنزيل الملف');
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url; a.download = btn.dataset.name || 'مستخلص'; document.body.appendChild(a); a.click(); a.remove();
+      a.href = url; a.download = btn.dataset.name || (btn.dataset.drawing ? 'مخطط.pdf' : 'مستخلص'); document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 30000);
       ClientApp.showToast('تم تنزيل الملف', 'success');
     } catch (err) {
@@ -531,7 +534,13 @@
       { label: 'الحالة', value: x.status },
       { label: 'تاريخ الاعتماد', value: PW.date(x.approval_date), num: true },
       { label: 'اسم الملف', value: x.file_name, wide: true }
-    ]) + '<p class="pw-muted">لنسخة المخطط الكاملة تواصل مع مهندس المشروع من قسم المراسلات.</p>');
+    ]) + (x.pdf_doc_id
+      ? `<button type="button" class="pw-row" data-file="${x.pdf_doc_id}" data-drawing="${x.id}" data-name="${PW.esc(x.file_name || (x.drawing_no + '.pdf'))}">
+          <span class="pw-row__icon is-red"><i class="fa-solid fa-file-pdf"></i></span>
+          <span class="pw-row__body"><span class="pw-row__title">تنزيل ملف المخطط PDF</span><span class="pw-row__sub">${PW.esc(x.file_name || '')}</span></span>
+          <span class="pw-row__end"><i class="fa-solid fa-download"></i></span>
+        </button>`
+      : '<p class="pw-muted">لنسخة المخطط الكاملة تواصل مع مهندس المشروع من قسم المراسلات.</p>'));
   }
 
   function openBoq(id) {

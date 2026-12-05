@@ -515,7 +515,9 @@ const ProjectHub = {
           <td><strong>${d.drawing_no}</strong></td>
           <td>
             <strong>${d.title}</strong>
-            ${d.file_name ? `<div style="font-size: 0.72rem; color: var(--accent-blue);">📁 ${d.file_name}</div>` : ''}
+            ${d.pdf_doc_id
+              ? `<div style="font-size: 0.72rem;"><a href="#" onclick="ProjectHub.openDrawingPdf(${d.id}); return false;" style="color: var(--accent-blue);" title="فتح ملف المخطط PDF">📕 ${this.boqEsc(d.file_name || 'ملف المخطط.pdf')}</a></div>`
+              : (d.file_name ? `<div style="font-size: 0.72rem; color: var(--accent-blue);">📁 ${this.boqEsc(d.file_name)}</div>` : '')}
           </td>
           <td><span class="badge badge-income" style="background: rgba(56,189,248,0.15); color: var(--accent-blue);">${d.category}</span></td>
           <td>${d.scale || '1:100'} | <strong style="color:var(--text-gold)">${d.revision || 'Rev 0'}</strong></td>
@@ -526,6 +528,7 @@ const ProjectHub = {
           <td><span class="drawing-badge-status ${statusClass}">${d.status}</span></td>
           <td>
             <div style="display: flex; gap: 4px;">
+              ${d.pdf_doc_id ? `<button class="btn btn-secondary btn-sm" onclick="ProjectHub.openDrawingPdf(${d.id})" title="فتح ملف PDF">📕</button>` : ''}
               <button class="btn btn-secondary btn-sm" onclick="ProjectHub.editDrawing(${d.id})" title="تعديل">✏️</button>
               <button class="btn btn-danger btn-sm" onclick="ProjectHub.deleteDrawing(${d.id})" title="حذف">🗑️</button>
             </div>
@@ -539,7 +542,46 @@ const ProjectHub = {
     document.getElementById('dwgModalForm').reset();
     document.getElementById('dwgModalId').value = '';
     document.getElementById('dwgModalDate').value = new Date().toISOString().split('T')[0];
+    this.setDrawingPdfInfo(null);
     App.openModal('drawingModal');
+  },
+
+  // ملف المخطط PDF: يُعرض اسم الملف الحالي ويمكن استبداله أو حذفه
+  setDrawingPdfInfo(drawing) {
+    const input = document.getElementById('dwgModalPdf');
+    const info = document.getElementById('dwgModalPdfInfo');
+    if (input) input.value = '';
+    if (!info) return;
+    this._dwgRemovePdf = false;
+    info.innerHTML = drawing && drawing.pdf_doc_id
+      ? `📕 الملف الحالي: <a href="#" onclick="ProjectHub.openDrawingPdf(${drawing.id}); return false;">${this.boqEsc(drawing.file_name || 'ملف المخطط.pdf')}</a>
+         — <a href="#" style="color: var(--accent-red);" onclick="ProjectHub.markDrawingPdfRemoved(); return false;">إزالة الملف</a>`
+      : 'لا يوجد ملف PDF مرفق بعد.';
+  },
+
+  markDrawingPdfRemoved() {
+    this._dwgRemovePdf = true;
+    const info = document.getElementById('dwgModalPdfInfo');
+    if (info) info.innerHTML = '<span style="color: var(--accent-red);">سيُزال ملف PDF عند الحفظ.</span>';
+  },
+
+  onDrawingPdfChange() {
+    const input = document.getElementById('dwgModalPdf');
+    const info = document.getElementById('dwgModalPdfInfo');
+    const f = input && input.files && input.files[0];
+    if (!f || !info) return;
+    const bad = f.name.split('.').pop().toLowerCase() !== 'pdf' || f.size > 10 * 1024 * 1024;
+    info.innerHTML = `<span style="color:${bad ? 'var(--accent-red)' : 'inherit'}">📕 ${this.boqEsc(f.name)} — ${(f.size / 1024).toFixed(0)} KB${bad ? ' (يجب أن يكون PDF حتى 10 ميجابايت)' : ' — سيُحفظ مع المخطط'}</span>`;
+    const nameInput = document.getElementById('dwgModalFileName');
+    if (nameInput && !nameInput.value) nameInput.value = f.name;
+  },
+
+  // يفتح المخطط في عارض PDF الخاص بالمتصفح في تبويب جديد (الجلسة في كوكي فلا حاجة لتمرير رمز)
+  openDrawingPdf(id) {
+    const url = `/api/project-hub/${this.currentProjectId}/drawings/${id}/file`;
+    const win = window.open(url, '_blank');
+    if (win) win.opener = null;
+    else window.location.assign(url + '?download=1');
   },
 
   editDrawing(id) {
@@ -558,6 +600,7 @@ const ProjectHub = {
     document.getElementById('dwgModalEngineer').value = d.engineer_name || '';
     document.getElementById('dwgModalFileName').value = d.file_name || '';
     document.getElementById('dwgModalNotes').value = d.notes || '';
+    this.setDrawingPdfInfo(d);
 
     App.openModal('drawingModal');
   },
@@ -578,8 +621,16 @@ const ProjectHub = {
       file_name: document.getElementById('dwgModalFileName').value,
       notes: document.getElementById('dwgModalNotes').value
     };
+    try {
+      const [pdf] = await this.readIpcFiles(document.getElementById('dwgModalPdf'), ['pdf']);
+      if (pdf) payload.pdf = pdf;
+      else if (id && this._dwgRemovePdf) payload.remove_pdf = true;
+    } catch (err) {
+      App.showToast(err.message, 'error');
+      return;
+    }
 
-    const url = id 
+    const url = id
       ? `/api/project-hub/${this.currentProjectId}/drawings/${id}`
       : `/api/project-hub/${this.currentProjectId}/drawings`;
     const method = id ? 'PUT' : 'POST';

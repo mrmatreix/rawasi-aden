@@ -1,4 +1,4 @@
-const CACHE_NAME = 'rawasi-aden-1.0.0.20261205-jcoo';
+const CACHE_NAME = 'rawasi-aden-1.0.0.20261205-q3ec';
 const STATIC_ASSETS = [
   './',
   './index.html',

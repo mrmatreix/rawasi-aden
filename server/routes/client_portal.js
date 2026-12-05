@@ -1400,7 +1400,8 @@ router.get('/projects/:id/workspace', async (req, res) => {
 
     // ---- المستندات ----
     const drawings = !perms.can_view_drawings ? null : await optionalQuery(`
-      SELECT id, drawing_no, title, category, revision, scale, status, approval_date, file_name
+      SELECT id, drawing_no, title, category, revision, scale, status, approval_date, file_name,
+             (SELECT MAX(sd.id) FROM supporting_documents sd WHERE sd.entity_type = 'drawing' AND sd.entity_id = project_drawings.id) AS pdf_doc_id
       FROM project_drawings
       WHERE project_id = ? AND (status IN ('معتمد', 'معتمد بملاحظات', 'approved') OR status IS NULL)
       ORDER BY category, id DESC
@@ -1596,6 +1597,34 @@ router.get('/daily-reports/:id/photos/:docId', async (req, res) => {
   } catch (err) {
     console.error('Client site photo error:', err);
     res.status(500).json({ success: false, message: 'تعذر عرض الصورة' });
+  }
+});
+
+/**
+ * GET /api/client-portal/drawings/:id/file
+ * ملف PDF لمخطط معتمد في مشروع يتبع العميل وله صلاحية عرض المخططات
+ */
+router.get('/drawings/:id/file', async (req, res) => {
+  try {
+    const drawing = await db.get(`
+      SELECT d.id, d.project_id, d.drawing_no FROM project_drawings d
+      JOIN projects p ON p.id = d.project_id
+      WHERE d.id = ? AND p.client_id = ? AND (d.status IN ('معتمد', 'معتمد بملاحظات', 'approved') OR d.status IS NULL)
+    `, [parseInt(req.params.id, 10), req.clientUser.client_id]);
+    if (!drawing || !req.clientUser.hasPermission(drawing.project_id, 'can_view_drawings')) {
+      return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    }
+    const doc = await db.get("SELECT * FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ? ORDER BY id DESC LIMIT 1", [drawing.id]);
+    if (!doc) return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    await logClientAudit(req, 'CLIENT_DOWNLOAD_DRAWING', 'project_drawings', drawing.id, { file: doc.file_name });
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    console.error('Client drawing file error:', err);
+    res.status(500).json({ success: false, message: 'تعذر تنزيل الملف' });
   }
 });
 

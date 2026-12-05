@@ -51,7 +51,7 @@ router.get('/:projectId/overview', async (req, res) => {
     }
 
     const contract = await get('SELECT * FROM project_contracts WHERE project_id = ?', [projectId]);
-    const drawings = await query('SELECT * FROM project_drawings WHERE project_id = ? ORDER BY id DESC', [projectId]);
+    const drawings = await query(DRAWINGS_SQL, [projectId]);
     // البنود مع نسبة إنجاز كل بند وحالته والحركات بانتظار الاعتماد
     const boqProgress = await BoqProgress.projectProgress(projectId);
     const boq = boqProgress.items;
@@ -221,12 +221,48 @@ router.post('/:projectId/contract', async (req, res) => {
 // ============================================================================
 // 2. المخططات الهندسية (Engineering Drawings)
 // ============================================================================
+// ملف المخطط (PDF واحد لكل مخطط) يُحفظ في supporting_documents بنوع drawing؛ رفع ملف جديد يستبدل القديم
+const DRAWINGS_SQL = `SELECT d.*, (SELECT MAX(sd.id) FROM supporting_documents sd
+  WHERE sd.entity_type = 'drawing' AND sd.entity_id = d.id) AS pdf_doc_id
+  FROM project_drawings d WHERE d.project_id = ? ORDER BY d.id DESC`;
+
+function validateDrawingPdf(pdf) {
+  if (pdf === undefined || pdf === null || pdf === '') return null;
+  const { validateDocuments } = require('../services/supportingDocumentService');
+  const [doc] = validateDocuments([pdf]);
+  if (doc.mime !== 'application/pdf') throw Object.assign(new Error('ملف المخطط يجب أن يكون PDF'), { statusCode: 400 });
+  return doc;
+}
+
+async function replaceDrawingPdf(drawingId, pdf) {
+  const { saveDocuments } = require('../services/supportingDocumentService');
+  await run("DELETE FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ?", [drawingId]);
+  await saveDocuments({ get, run }, 'drawing', drawingId, [pdf]);
+}
+
 router.get('/:projectId/drawings', async (req, res) => {
   try {
-    const drawings = await query('SELECT * FROM project_drawings WHERE project_id = ? ORDER BY id DESC', [req.params.projectId]);
+    const drawings = await query(DRAWINGS_SQL, [req.params.projectId]);
     res.json({ success: true, data: drawings });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// عرض ملف المخطط PDF داخل المتصفح (أو تنزيله بـ ?download=1)
+router.get('/:projectId/drawings/:id/file', async (req, res) => {
+  try {
+    const drawing = await get('SELECT id FROM project_drawings WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!drawing) return res.status(404).json({ success: false, message: 'المخطط غير موجود' });
+    const doc = await get("SELECT * FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ? ORDER BY id DESC LIMIT 1", [drawing.id]);
+    if (!doc) return res.status(404).json({ success: false, message: 'لا يوجد ملف PDF لهذا المخطط' });
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', (req.query.download ? 'attachment' : 'inline') + "; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'تعذر عرض ملف المخطط' });
   }
 });
 
@@ -235,12 +271,14 @@ router.post('/:projectId/drawings', async (req, res) => {
     const projectId = req.params.projectId;
     const {
       drawing_no, title, category = 'معماري', scale = '1:100', revision = 'Rev 0',
-      submission_date, approval_date, status = 'معتمد', engineer_name, file_name, notes
+      submission_date, approval_date, status = 'معتمد', engineer_name, notes
     } = req.body;
 
     if (!drawing_no || !title) {
       return res.status(400).json({ success: false, message: 'رقم المخطط وعنوانه مطلوبان' });
     }
+    const pdf = validateDrawingPdf(req.body.pdf);
+    const file_name = req.body.file_name || (pdf ? pdf.name : null);
 
     const result = await run(`
       INSERT INTO project_drawings (
@@ -249,22 +287,34 @@ router.post('/:projectId/drawings', async (req, res) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       projectId, drawing_no, title, category, scale, revision,
-      submission_date, approval_date, status, engineer_name, file_name, notes
+      submission_date ?? null, approval_date ?? null, status, engineer_name ?? null, file_name ?? null, notes ?? null
     ]);
+    const drawingId = Number(result.lastInsertRowid);
+    if (pdf) await replaceDrawingPdf(drawingId, req.body.pdf);
 
-    const created = await get('SELECT * FROM project_drawings WHERE id = ?', [result.lastInsertRowid]);
+    const created = (await query(DRAWINGS_SQL, [projectId])).find(d => Number(d.id) === drawingId);
     res.json({ success: true, message: 'تمت إضافة المخطط الهندسي بنجاح', data: created });
   } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ success: false, message: err.message });
     res.status(500).json({ success: false, message: 'خطأ أثناء إضافة المخطط', error: err.message });
   }
 });
 
 router.put('/:projectId/drawings/:id', async (req, res) => {
   try {
-    const {
-      drawing_no, title, category, scale, revision,
-      submission_date, approval_date, status, engineer_name, file_name, notes
-    } = req.body;
+    const existing = await get('SELECT id FROM project_drawings WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!existing) return res.status(404).json({ success: false, message: 'المخطط غير موجود' });
+    const pdf = validateDrawingPdf(req.body.pdf);
+    const v = k => (req.body[k] === undefined ? null : req.body[k]);
+    const [drawing_no, title, category, scale, revision, submission_date, approval_date, status, engineer_name, notes] =
+      ['drawing_no', 'title', 'category', 'scale', 'revision', 'submission_date', 'approval_date', 'status', 'engineer_name', 'notes'].map(v);
+    let file_name = v('file_name');
+    if (pdf) {
+      await replaceDrawingPdf(existing.id, req.body.pdf);
+      if (!file_name) file_name = pdf.name;
+    } else if (req.body.remove_pdf) {
+      await run("DELETE FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ?", [existing.id]);
+    }
 
     await run(`
       UPDATE project_drawings SET
@@ -286,15 +336,18 @@ router.put('/:projectId/drawings/:id', async (req, res) => {
       req.params.id, req.params.projectId
     ]);
 
-    res.json({ success: true, message: 'تم تعديل المخطط الهندسي بنجاح' });
+    const updated = (await query(DRAWINGS_SQL, [req.params.projectId])).find(d => Number(d.id) === Number(existing.id));
+    res.json({ success: true, message: 'تم تعديل المخطط الهندسي بنجاح', data: updated });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
   }
 });
 
 router.delete('/:projectId/drawings/:id', async (req, res) => {
   try {
+    const existing = await get('SELECT id FROM project_drawings WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
     await run('DELETE FROM project_drawings WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (existing) await run("DELETE FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ?", [existing.id]);
     res.json({ success: true, message: 'تم حذف المخطط بنجاح' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
