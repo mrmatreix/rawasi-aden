@@ -3,7 +3,7 @@
  */
 
 const App = {
-  assetVersion: '1.0.0.20261205-q3ec',
+  assetVersion: '1.0.0.20261205-zz8r',
   activeView: 'dashboard',
   dbStatus: null,
 
@@ -11,20 +11,20 @@ const App = {
   // ⚡ سجل مسارات الوحدات للتحميل الكسول عند الطلب (Code Splitting)
   // ============================================================
   _moduleRegistry: {
-    projectSetup: 'js/project-setup.js?v=1.0.0.20261205-q3ec',
-    tafqeet: 'js/tafqeet.js?v=1.0.0.20261205-q3ec',
-    projects: 'js/projects.js?v=1.0.0.20261205-q3ec',
-    projectHub: 'js/project_hub.js?v=1.0.0.20261205-q3ec',
-    projectControl: 'js/project_control_ui.js?v=1.0.0.20261205-q3ec',
-    journalPosting: 'js/journal-posting.js?v=1.0.0.20261205-q3ec',
-    accounting: 'js/accounting.js?v=1.0.0.20261205-q3ec',
-    hr: 'js/hr.js?v=1.0.0.20261205-q3ec',
-    reports: 'js/reports.js?v=1.0.0.20261205-q3ec',
-    inventory: 'js/inventory.js?v=1.0.0.20261205-q3ec',
-    projectCloseout: 'js/project_closeout.js?v=1.0.0.20261205-q3ec',
-    settings: 'js/settings.js?v=1.0.0.20261205-q3ec',
-    excelExport: 'js/excel-export.js?v=1.0.0.20261205-q3ec',
-    contractsCashflow: 'js/contracts_cashflow.js?v=1.0.0.20261205-q3ec'
+    projectSetup: 'js/project-setup.js?v=1.0.0.20261205-zz8r',
+    tafqeet: 'js/tafqeet.js?v=1.0.0.20261205-zz8r',
+    projects: 'js/projects.js?v=1.0.0.20261205-zz8r',
+    projectHub: 'js/project_hub.js?v=1.0.0.20261205-zz8r',
+    projectControl: 'js/project_control_ui.js?v=1.0.0.20261205-zz8r',
+    journalPosting: 'js/journal-posting.js?v=1.0.0.20261205-zz8r',
+    accounting: 'js/accounting.js?v=1.0.0.20261205-zz8r',
+    hr: 'js/hr.js?v=1.0.0.20261205-zz8r',
+    reports: 'js/reports.js?v=1.0.0.20261205-zz8r',
+    inventory: 'js/inventory.js?v=1.0.0.20261205-zz8r',
+    projectCloseout: 'js/project_closeout.js?v=1.0.0.20261205-zz8r',
+    settings: 'js/settings.js?v=1.0.0.20261205-zz8r',
+    excelExport: 'js/excel-export.js?v=1.0.0.20261205-zz8r',
+    contractsCashflow: 'js/contracts_cashflow.js?v=1.0.0.20261205-zz8r'
   },
   _loadedModules: {},
   _loadingPromises: {},

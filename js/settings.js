@@ -3642,11 +3642,6 @@ const Settings = {
       }
       App.showToast('جاري تحضير وتنزيل النسخة الاحتياطية لكافة بيانات ومشاريع وحسابات النظام...', 'info');
 
-      const token = (window.Auth && window.Auth.token)
-        || localStorage.getItem('rawasi_token')
-        || sessionStorage.getItem('rawasi_token')
-        || '';
-
       const downloadUrl = `/api/settings/backup`;
 
       // محاولة التنزيل المباشر كـ Blob مع توثيق التوكن لضمان الحفظ الموثوق
@@ -3695,10 +3690,7 @@ const Settings = {
     } catch (e) {
       console.error('Backup download error:', e);
       // في حالة وجود إشكال مع Blob، نوفر fallback بالرابط المباشر متضمناً التوكن
-      const token = (window.Auth && window.Auth.token)
-        || localStorage.getItem('rawasi_token')
-        || sessionStorage.getItem('rawasi_token')
-        || '';
+      const token = window.Auth?.isLoggedIn?.() ? 'cookie-session' : '';
       if (token) {
         App.showToast('جاري بدء التنزيل المباشر كحل بديل...', 'info');
         window.location.href = `/api/settings/backup`;
@@ -3715,10 +3707,6 @@ const Settings = {
 
   async downloadServerBackup(fileName) {
     try {
-      const token = (window.Auth && window.Auth.token)
-        || localStorage.getItem('rawasi_token')
-        || sessionStorage.getItem('rawasi_token')
-        || '';
       const url = `/api/settings/backups/download/${encodeURIComponent(fileName)}`;
       
       const res = await fetch(url, {
@@ -3746,10 +3734,7 @@ const Settings = {
       App.showToast(`تم تنزيل النسخة الاحتياطية (${fileName}) بنجاح 💾`, 'success');
     } catch (e) {
       console.error('Error downloading server backup:', e);
-      const token = (window.Auth && window.Auth.token)
-        || localStorage.getItem('rawasi_token')
-        || sessionStorage.getItem('rawasi_token')
-        || '';
+      const token = window.Auth?.isLoggedIn?.() ? 'cookie-session' : '';
       if (token) {
         window.location.href = `/api/settings/backups/download/${encodeURIComponent(fileName)}`;
       } else {
@@ -4322,10 +4307,6 @@ const Settings = {
 
   async downloadBackupRecord(idOrName, fileName) {
     try {
-      const token = (window.Auth && window.Auth.token)
-        || localStorage.getItem('rawasi_token')
-        || sessionStorage.getItem('rawasi_token')
-        || '';
       const url = `/api/settings/backup/download-record/${encodeURIComponent(idOrName)}`;
 
       App.showToast(`جاري تنزيل النسخة الاحتياطية (${fileName})...`, 'info');
@@ -4355,10 +4336,7 @@ const Settings = {
       App.showToast(`تم تنزيل النسخة (${fileName}) بنجاح والاحتفاظ بها بأمان 💾`, 'success');
     } catch (e) {
       console.error('Error downloading backup record:', e);
-      const token = (window.Auth && window.Auth.token)
-        || localStorage.getItem('rawasi_token')
-        || sessionStorage.getItem('rawasi_token')
-        || '';
+      const token = window.Auth?.isLoggedIn?.() ? 'cookie-session' : '';
       if (token) {
         window.location.href = `/api/settings/backup/download-record/${encodeURIComponent(idOrName)}`;
       } else {

@@ -39,30 +39,15 @@ const ProjectControlUI = {
     return null;
   },
 
-  // دالة موحدة لطلب الـ API مع إرفاق التوكنات الأمنية
+  // طلب الـ API: الجلسة في كوكي HttpOnly يرسله المتصفح تلقائياً، وترويسات الأمان (CSRF) تضيفها SecureFetch في auth.js
   async fetch(url, options = {}) {
-    options = options || {};
-    options.headers = options.headers || {};
-    if (!options.headers['Authorization'] && !options.headers['authorization']) {
-      const token = (window.Auth && window.Auth.token)
-        || sessionStorage.getItem('rawasi_token')
-        || localStorage.getItem('rawasi_token');
-      if (token) options.headers['Authorization'] = `Bearer ${token}`;
-    }
-    const method = (options.method || 'GET').toUpperCase();
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-      const csrf = (window.Auth && window.Auth.csrfToken)
-        || sessionStorage.getItem('rawasi_csrf_token');
-      if (csrf) options.headers['X-CSRF-Token'] = csrf;
-    }
-    return window.fetch(url, options);
+    return window.fetch(url, { credentials: 'same-origin', ...(options || {}) });
   },
 
-  // التحقق من وجود جلسة مصادقة نشطة
+  // حالة الجلسة في الواجهة فقط؛ الحكم النهائي للخادم (رد 401 يعرض بطاقة تسجيل الدخول)
   isAuthenticated() {
-    return !!((window.Auth && window.Auth.token) ||
-              sessionStorage.getItem('rawasi_token') ||
-              localStorage.getItem('rawasi_token'));
+    if (window.Auth && typeof window.Auth.isLoggedIn === 'function') return window.Auth.isLoggedIn();
+    return sessionStorage.getItem('rawasi_session_active') === 'true';
   },
 
   // بطاقة طلب تسجيل الدخول عند عدم توفر جلسة

@@ -1473,16 +1473,8 @@ const ProjectHub = {
   // أداة تنزيل الملفات الثنائية والتقارير بأمان مع توكن المصادقة (Authenticated Blob Downloader)
   async downloadBlobFile(url, filename) {
     try {
-      const token = (window.Auth && window.Auth.token)
-        || sessionStorage.getItem('rawasi_token')
-        || localStorage.getItem('rawasi_token');
-
-      const headers = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const res = await fetch(url, { headers });
+      // الجلسة في كوكي HttpOnly يرسله المتصفح تلقائياً مع الطلب
+      const res = await fetch(url, { credentials: 'same-origin' });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         throw new Error(json.message || `خطأ استجابة من الخادم (${res.status})`);
@@ -1502,16 +1494,7 @@ const ProjectHub = {
       App.showToast('تم تنزيل الملف بنجاح 🎉', 'success');
     } catch (err) {
       console.error('Download blob error:', err);
-      // تجربة الرابط المباشر مع بارامتر التوكن كحل احتياطي أخير
-      const token = (window.Auth && window.Auth.token)
-        || sessionStorage.getItem('rawasi_token')
-        || localStorage.getItem('rawasi_token');
-      if (token) {
-        const sep = url.includes('?') ? '&' : '?';
-        window.open(`${url}${sep}token=${encodeURIComponent(token)}`, '_blank');
-      } else {
-        App.showToast(err.message || 'تعذر تنزيل الملف، يرجى تسجيل الدخول', 'error');
-      }
+      App.showToast(err.message || 'تعذر تنزيل الملف، يرجى تسجيل الدخول', 'error');
     }
   },
 
