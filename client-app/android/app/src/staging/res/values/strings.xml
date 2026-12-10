@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- اسم نسخة الاختبار يختلف ليميزها العميل والفريق عن النسخة الرسمية على الجهاز نفسه -->
+    <string name="app_name">رواسي عدن - تجريبي</string>
+    <string name="title_activity_main">رواسي عدن - تجريبي</string>
+    <string name="package_name">com.rawasiaden.clientportal.staging</string>
+    <string name="custom_url_scheme">com.rawasiaden.clientportal.staging</string>
+</resources>
