@@ -34,6 +34,41 @@ const get = async (token, path) => {
   return { status: res.status, body: await res.json() };
 };
 
+test('only the project owner can accept a fully executed item, and acceptance persists', async () => {
+  const addItem = async (projectId, code, quantity, holdReason = null) => {
+    const row = await db.run(`INSERT INTO project_boq
+      (project_id, item_no, description, unit, contract_qty, executed_qty, hold_reason)
+      VALUES (?, ?, ?, 'م2', 100, ?, ?)`, [projectId, code, 'بند استلام تجريبي', quantity, holdReason]);
+    return row.lastInsertRowid;
+  };
+  const ready = await addItem(ids.a, 'ACCEPT-READY', 100);
+  const partial = await addItem(ids.a, 'ACCEPT-PARTIAL', 99.9);
+  const held = await addItem(ids.a, 'ACCEPT-HELD', 100, 'مراجعة');
+  const unrelated = await addItem(ids.c, 'ACCEPT-OTHER', 100);
+  const owner = await login('client@manara.com', 'Client@123456');
+  const member = await login('member-ws@manara.com', 'Member@123456');
+  const workspace = async token => (await get(token, `/projects/${ids.a}/workspace`)).body.work_items.items;
+  const accept = (token, projectId, itemId) => fetch(`${base}/api/client-portal/projects/${projectId}/work-items/${itemId}/accept-handover`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: '{}'
+  });
+
+  assert.equal((await workspace(owner)).find(item => item.id === ready).can_accept_handover, true);
+  assert.equal((await workspace(owner)).find(item => item.id === partial).can_accept_handover, false);
+  assert.equal((await workspace(member)).find(item => item.id === ready).can_accept_handover, false);
+  assert.equal((await accept(member, ids.a, ready)).status, 403);
+  assert.equal((await accept(owner, ids.c, unrelated)).status, 404);
+  assert.equal((await accept(owner, ids.a, unrelated)).status, 404);
+  assert.equal((await accept(owner, ids.a, partial)).status, 409);
+  assert.equal((await accept(owner, ids.a, held)).status, 409);
+  const result = await accept(owner, ids.a, ready);
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).status, 'مكتمل');
+  assert.equal((await accept(owner, ids.a, ready)).status, 200);
+  const completed = (await workspace(owner)).find(item => item.id === ready);
+  assert.equal(completed.status, 'مكتمل');
+  assert.equal(completed.can_accept_handover, false);
+});
+
 async function seedProjectData(projectId, clientId, tag, progress) {
   await db.run(`INSERT INTO project_contracts (project_id, client_id, contract_no, title, contract_date, start_date, end_date, duration_days, contract_value, retention_pct)
                 VALUES (?, ?, ?, ?, '2026-01-01', '2026-01-10', '2026-12-31', 355, 1000000, 5)`, [projectId, clientId, `CON-${tag}`, `عقد ${tag}`]);

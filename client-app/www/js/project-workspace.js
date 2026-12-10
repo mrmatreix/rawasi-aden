@@ -176,7 +176,28 @@
       { label: 'البداية المخططة', value: i.planned_start ? PW.date(i.planned_start) : null, num: true },
       { label: 'النهاية المخططة', value: i.planned_finish ? PW.date(i.planned_finish) : null, num: true },
       { label: 'سبب التوقف', value: i.hold_reason, wide: true }
-    ]) + (i.status === 'بانتظار الاستلام' ? '<p class="pw-muted">نُفذت كمية البند كاملة، ويصبح "مكتملاً" بعد اعتماد محضر الاستلام.</p>' : ''));
+    ]) + (i.status === 'بانتظار الاستلام' ? '<p class="pw-muted">نُفذت كمية البند كاملة وهو بانتظار تأكيد الاستلام.</p>' : '')
+      + (i.can_accept_handover && !WS._fromOfflineCache ? `<div class="pw-actions">
+        <button type="button" class="pw-btn primary" data-accept-handover="${PW.esc(i.id)}"><i class="fa-solid fa-check"></i> قبول الاستلام</button>
+      </div>` : ''));
+  }
+
+  async function acceptWorkItem(id, button) {
+    button.disabled = true;
+    try {
+      const confirmed = await UIDialog.confirm('هل تؤكد استلام هذا البند؟ ستصبح حالته مكتمل.', { okText: 'قبول الاستلام' });
+      if (!confirmed) return;
+      const result = await ClientAPI.post(`/projects/${encodeURIComponent(projectId)}/work-items/${encodeURIComponent(id)}/accept-handover`, {});
+      if (!result.success) throw new Error(result.message);
+      PW.closeSheet();
+      if (ui.wiStatus === 'بانتظار الاستلام') ui.wiStatus = 'مكتمل';
+      await load();
+      ClientApp.showToast(result.message, 'success');
+    } catch (err) {
+      ClientApp.showToast(err.message || 'تعذر قبول الاستلام', 'error');
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function renderPhases() {
@@ -772,8 +793,9 @@
 
   // تفويض الأحداث: كل الأزرار تعمل بعد إعادة الرسم دون ربط جديد
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo]');
+    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo],[data-accept-handover]');
     if (!t) return;
+    if (t.dataset.acceptHandover) { acceptWorkItem(t.dataset.acceptHandover, t); return; }
     if (t.dataset.file) { downloadInvoiceFile(t); return; }
     if (t.dataset.photo) { openPhoto(t); return; }
     if (t.dataset.chip) {

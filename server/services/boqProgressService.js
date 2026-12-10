@@ -226,10 +226,19 @@ async function setHold({ projectId, itemId, reason, user }) {
 }
 
 /** تأكيد استلام بند منفذ بالكامل (يحوّله من "بانتظار الاستلام" إلى "مكتمل") */
-async function confirmCompletion({ projectId, itemId, handover_minute_id, user }) {
+async function confirmCompletion({ projectId, itemId, handover_minute_id, user, acceptedByClient = false }) {
   return db.transaction(async tx => {
+    if (acceptedByClient) {
+      const project = await tx.get('SELECT id FROM projects WHERE id = ? AND client_id = ?', [projectId, user.client_id]);
+      if (!project) throw httpError(404, 'المشروع غير موجود أو لا يتبع حسابك');
+    }
     const item = await tx.get('SELECT * FROM project_boq WHERE id = ? AND project_id = ?', [itemId, projectId]);
     if (!item) throw httpError(404, 'البند غير موجود في هذا المشروع');
+    if (acceptedByClient) {
+      const status = itemStatus(item);
+      if (status === STATUS.COMPLETED) return item;
+      if (status !== STATUS.AWAITING_HANDOVER) throw httpError(409, 'لا يمكن قبول الاستلام إلا لبند بانتظار الاستلام بعد اكتمال كميته المعتمدة');
+    }
     if (itemRawPct(item) < 100) throw httpError(400, 'لا يُؤكد استلام بند لم تكتمل كميته المعتمدة');
     let minuteId = null;
     if (handover_minute_id) {
@@ -238,7 +247,8 @@ async function confirmCompletion({ projectId, itemId, handover_minute_id, user }
       minuteId = minute.id;
     }
     const who = actor(user);
-    await tx.run('UPDATE project_boq SET completion_confirmed_at = CURRENT_TIMESTAMP, completion_confirmed_by = ?, handover_minute_id = ? WHERE id = ?', [who.name, minuteId, itemId]);
+    const confirmedBy = acceptedByClient ? `العميل: ${who.name}` : who.name;
+    await tx.run('UPDATE project_boq SET completion_confirmed_at = CURRENT_TIMESTAMP, completion_confirmed_by = ?, handover_minute_id = ? WHERE id = ?', [confirmedBy, minuteId, itemId]);
     await recalcProject(tx, projectId, who.name);
     return tx.get('SELECT * FROM project_boq WHERE id = ?', [itemId]);
   });

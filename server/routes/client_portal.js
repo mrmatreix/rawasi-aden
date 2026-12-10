@@ -28,6 +28,7 @@ const {
 } = require('../middleware/client_auth');
 const crypto = require('crypto');
 const pushNotificationService = require('../services/pushNotificationService');
+const BoqProgress = require('../services/boqProgressService');
 
 // تطبيق محدد الطلبات العام لبوابة العملاء
 router.use(checkClientRateLimit);
@@ -1234,10 +1235,28 @@ function plannedPctByDate(start, finish, today) {
   return Math.round(((today - s) / (f - s)) * 100);
 }
 
+router.post('/projects/:projectId/work-items/:itemId/accept-handover', async (req, res, next) => {
+  const { clientUser } = req;
+  if (clientUser.role !== 'owner') {
+    return res.status(403).json({ success: false, message: 'قبول استلام البند متاح لمالك حساب العميل فقط' });
+  }
+  const projectId = Number(req.params.projectId);
+  const itemId = Number(req.params.itemId);
+  if (![projectId, itemId].every(id => Number.isSafeInteger(id) && id > 0)) {
+    return res.status(400).json({ success: false, message: 'رقم المشروع أو البند غير صالح' });
+  }
+  try {
+    const item = await BoqProgress.confirmCompletion({ projectId, itemId, user: clientUser, acceptedByClient: true });
+    await logClientAudit(req, 'CLIENT_ACCEPT_WORK_ITEM', 'project_boq', item.id, { project_id: projectId });
+    return res.json({ success: true, status: BoqProgress.itemStatus(item), message: 'تم قبول استلام البند' });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ success: false, message: err.message });
+    return next(err);
+  }
+});
+
 /**
  * GET /api/client-portal/projects/:id/workspace
- * كل ما يخص مشروعاً واحداً في رد واحد لشاشات تطبيق العملاء:
- * الملخص، المراحل، المالية، المستندات، التقارير، المراسلات، آخر التحديثات.
  * كل قسم يخضع لصلاحية العميل على المشروع، ولا تُرسل أي تكلفة داخلية أو ربح.
  */
 router.get('/projects/:id/workspace', async (req, res) => {
@@ -1324,7 +1343,6 @@ router.get('/projects/:id/workspace', async (req, res) => {
     // ---- بنود الأعمال: نسبة إنجاز وحالة كل بند (الكميات المعتمدة فقط؛ ما ينتظر الاعتماد لا يظهر للعميل) ----
     let workItems = null;
     if (perms.can_view_progress) {
-      const BoqProgress = require('../services/boqProgressService');
       const rows = await optionalQuery(`
         SELECT id, item_no, description, category, unit, contract_qty, executed_qty, unit_rate, total_amount,
                planned_start, planned_finish, hold_reason, completion_confirmed_at, last_progress_at
@@ -1337,6 +1355,7 @@ router.get('/projects/:id/workspace', async (req, res) => {
           id: r.id, item_no: r.item_no, description: r.description, category: r.category || 'أعمال عامة', unit: r.unit,
           contract_qty: r.contract_qty, executed_qty: r.executed_qty,
           progress_pct: BoqProgress.itemPct(r), status: BoqProgress.itemStatus(r),
+          can_accept_handover: req.clientUser.role === 'owner' && BoqProgress.itemStatus(r) === BoqProgress.STATUS.AWAITING_HANDOVER,
           planned_start: r.planned_start, planned_finish: r.planned_finish,
           hold_reason: r.hold_reason || null, last_update: r.last_progress_at || null
         }))
