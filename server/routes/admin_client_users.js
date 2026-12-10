@@ -73,7 +73,7 @@ async function findRequestSupervisor(id) {
 
 router.get('/guest-access-settings', async (req,res) => {
   if(req.user.role!=='admin') return res.status(403).json({success:false,message:'الإعداد متاح للمدير العام'});
-  try {const row=await db.get("SELECT value FROM settings WHERE `key`='guest_request_access_days'");const days=Number(row?.value);res.json({success:true,days:Number.isInteger(days)&&days>=1&&days<=365?days:30});} catch {res.status(500).json({success:false,message:'تعذر قراءة الإعداد'});}
+  try {const row=await db.get("SELECT value FROM settings WHERE `key`='guest_request_access_days'");const days=Number(row?.value);res.json({success:true,days:Number.isInteger(days)&&days>=1&&days<=365?days:90});} catch {res.status(500).json({success:false,message:'تعذر قراءة الإعداد'});}
 });
 router.get('/service-request-retention', async (req,res) => {
   if(req.user.role!=='admin')return res.status(403).json({success:false,message:'الإعداد متاح للمدير العام'});

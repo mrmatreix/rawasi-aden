@@ -697,12 +697,6 @@ router.post('/services/requests', async (req, res) => {
       console.warn('Could not insert audit log for service request:', auditErr);
     }
 
-    if (source === 'guest') {
-      const configured=await db.get("SELECT value FROM settings WHERE `key`='guest_request_access_days'");
-      const days=Number(configured?.value); const lifetime=Number.isInteger(days)&&days>=1&&days<=365?days:30;
-      const token=jwt.sign({type:'guest_request',request_no:requestNo,verification_code:verificationCode},CLIENT_JWT_SECRET,{algorithm:'HS256',expiresIn:lifetime*86400});
-      res.cookie('rawasi_guest_request',token,{httpOnly:true,secure:!['localhost','127.0.0.1','::1'].includes(req.hostname),sameSite:'lax',path:'/api/client-portal/services/requests',maxAge:lifetime*86400000});
-    }
     res.json({
       success: true,
       message: 'مرحباً بكم في رواسي عدن، استلمنا طلبكم وسيتم تحويله للمشرف لمراجعته والتواصل معكم.',
@@ -725,27 +719,82 @@ router.post('/services/requests', async (req, res) => {
   }
 });
 
-/**
- * GET /api/client-portal/services/requests/track
- * متابعة حالة الطلب للزائر باستخدام رقم الطلب ورمز التحقق
- */
+const guestCookie = 'rawasi_guest_request';
+const guestApiPath = '/api/client-portal/services/requests';
+const guestDigest = value => crypto.createHash('sha256').update(value).digest('hex');
+
+function guestCookieOptions(req) {
+  return { httpOnly:true, secure:!['localhost','127.0.0.1','::1'].includes(req.hostname), sameSite:'lax', path:guestApiPath };
+}
+
+function guestToken(req) {
+  const part=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith(guestCookie+'='));
+  const token=part?.slice(guestCookie.length+1);
+  return /^[a-f0-9]{64}$/.test(token||'') ? token : null;
+}
+
+async function savedGuestRequest(req) {
+  const token=guestToken(req);
+  if(!token)return null;
+  const row=await db.get(`SELECT sr.request_no,sr.verification_code,gs.verification_hash,gs.expires_at
+    FROM guest_request_sessions gs JOIN service_requests sr ON sr.id=gs.request_id
+    WHERE gs.token_hash=? AND gs.expires_at>? AND sr.source='guest'`,[guestDigest(token),Date.now()]);
+  return row?.verification_code && guestDigest(row.verification_code)===row.verification_hash ? row : null;
+}
+
+async function guestCredentials(req, input) {
+  const request_no=String(input?.request_no||'').trim(), verification_code=String(input?.verification_code||'').trim();
+  if(request_no || verification_code)return {request_no,verification_code};
+  return await savedGuestRequest(req) || {};
+}
+
 router.get('/services/requests/guest-session', async (req,res) => {
   res.set('Cache-Control','no-store');
   try {
-    const part=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('rawasi_guest_request='));
-    const token=part ? decodeURIComponent(part.slice('rawasi_guest_request='.length)) : '';
-    const data=jwt.verify(token,CLIENT_JWT_SECRET,{algorithms:['HS256']});
-    if(data.type!=='guest_request'||!data.request_no||!/^[a-f0-9]{28}$/.test(data.verification_code||'')) throw new Error('invalid');
-    const found=await db.get("SELECT id FROM service_requests WHERE request_no=? AND verification_code=? AND source='guest'",[data.request_no,data.verification_code]);
-    if(!found) throw new Error('invalid');
-    res.json({success:true,request_no:data.request_no,verification_code:data.verification_code,expires_at:new Date(data.exp*1000).toISOString()});
-  } catch {res.status(401).json({success:false,message:'انتهت جلسة متابعة الزائر أو لم تبدأ'});}
+    const saved=await savedGuestRequest(req);
+    if(!saved)return res.status(401).json({success:false,message:'لا يوجد طلب محفوظ على هذا الجهاز'});
+    res.json({success:true,request_no:saved.request_no,expires_at:new Date(saved.expires_at).toISOString()});
+  } catch {res.status(500).json({success:false,message:'تعذر تحميل الطلب المحفوظ'});}
 });
 
-router.get('/services/requests/track', async (req, res) => {
+router.post('/services/requests/guest-session', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const requestNo=String(req.body?.request_no||'').trim(), code=String(req.body?.verification_code||'').trim();
+  if(!requestNo || !/^[a-f0-9]{28}$/.test(code))return res.status(400).json({success:false,message:'أدخل رقم الطلب ورمز التحقق لحفظه'});
+  try {
+    const token=crypto.randomBytes(32).toString('hex'), oldToken=guestToken(req);
+    const saved=await db.transaction(async tx=>{
+      const request=await tx.get("SELECT id,request_no FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[requestNo,code]);
+      if(!request)throw requestWorkflow.error(404,'لم يتم العثور على طلب زائر يطابق البيانات');
+      const config=await tx.get("SELECT value FROM settings WHERE key='guest_request_access_days'");
+      const days=Number(config?.value);
+      const lifetime=(Number.isInteger(days)&&days>=1&&days<=365?days:90)*86400000;
+      const now=Date.now(), expires=now+lifetime;
+      await tx.run('DELETE FROM guest_request_sessions WHERE expires_at<=?',[now]);
+      if(oldToken)await tx.run('DELETE FROM guest_request_sessions WHERE token_hash=?',[guestDigest(oldToken)]);
+      await tx.run('INSERT INTO guest_request_sessions(token_hash,request_id,verification_hash,expires_at) VALUES (?,?,?,?)',
+        [guestDigest(token),request.id,guestDigest(code),expires]);
+      return {requestNo:request.request_no,expires,lifetime};
+    });
+    res.cookie(guestCookie,token,{...guestCookieOptions(req),maxAge:saved.lifetime});
+    res.status(201).json({success:true,request_no:saved.requestNo,expires_at:new Date(saved.expires).toISOString()});
+  } catch(err){res.status(err.statusCode||500).json({success:false,message:err.statusCode?err.message:'تعذر حفظ الطلب'});}
+});
+
+router.delete('/services/requests/guest-session', async (req,res) => {
   res.set('Cache-Control','no-store');
   try {
-    const { request_no, verification_code } = req.query;
+    const token=guestToken(req);
+    if(token)await db.run('DELETE FROM guest_request_sessions WHERE token_hash=?',[guestDigest(token)]);
+    res.clearCookie(guestCookie,guestCookieOptions(req));
+    res.json({success:true});
+  } catch {res.status(500).json({success:false,message:'تعذر إزالة الطلب المحفوظ'});}
+});
+
+async function trackGuestRequest(req, res) {
+  res.set('Cache-Control','no-store');
+  try {
+    const {request_no,verification_code}=await guestCredentials(req,req.method==='GET'?req.query:req.body);
     if (!request_no || !verification_code) {
       return res.status(400).json({
         success: false,
@@ -790,12 +839,16 @@ router.get('/services/requests/track', async (req, res) => {
   } catch (err) {
     res.status(500).json({ success: false, message: 'خطأ في جلب بيانات متابعة الطلب' });
   }
-});
+}
+router.get('/services/requests/track',trackGuestRequest);
+router.post('/services/requests/track',trackGuestRequest);
 
 router.post('/services/requests/guest-message', async (req,res) => {
-  const {request_no,verification_code}=req.body, message=String(req.body.message||'').trim();
-  if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !message || message.length>4000)return res.status(400).json({success:false,message:'أدخل رمز المتابعة والرسالة'});
+  const message=String(req.body?.message||'').trim();
   try {
+    const {request_no,verification_code}=await guestCredentials(req,req.body);
+    if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !message || message.length>4000)
+      return res.status(400).json({success:false,message:'أدخل رمز المتابعة والرسالة'});
     await db.transaction(async tx=>{
       const request=await tx.get("SELECT id,request_no,status FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
       if(!request)throw requestWorkflow.error(404,'الطلب غير موجود');
@@ -807,11 +860,12 @@ router.post('/services/requests/guest-message', async (req,res) => {
 });
 
 router.post('/services/requests/guest-response', async (req,res) => {
-  const {request_no,verification_code,decision,quote_id}=req.body;
-  const note=String(req.body.note||'').trim();
-  if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !['accept','changes'].includes(decision) || (decision==='changes'&&!note) || note.length>4000)
-    return res.status(400).json({success:false,message:'بيانات الرد غير صالحة؛ للطلبات القديمة يرجى التواصل مع الإدارة'});
+  const {decision,quote_id}=req.body||{};
+  const note=String(req.body?.note||'').trim();
   try {
+    const {request_no,verification_code}=await guestCredentials(req,req.body);
+    if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !['accept','changes'].includes(decision) || (decision==='changes'&&!note) || note.length>4000)
+    return res.status(400).json({success:false,message:'بيانات الرد غير صالحة؛ للطلبات القديمة يرجى التواصل مع الإدارة'});
     const result=await db.transaction(async tx=>{
       const request=await tx.get("SELECT id,request_no,status,assigned_to FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
       if(!request)return {status:404,message:'الطلب غير موجود'};

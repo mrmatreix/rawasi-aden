@@ -21,7 +21,11 @@ app.use('/api', originGuard);
 app.use('/api/auth', createRateLimiter({max:40,windowMs:60000}));
 app.use('/api/client-portal/auth', createRateLimiter({max:40,windowMs:60000}));
 const serviceSubmissions = createRateLimiter({max:12,windowMs:15*60*1000});
-app.use('/api/client-portal/services/requests', (req,res,next)=>req.method==='POST'?serviceSubmissions(req,res,next):next());
+const guestTracking = createRateLimiter({max:90,windowMs:60000});
+app.use('/api/client-portal/services/requests', (req,res,next)=>{
+  if(req.path==='/track')return guestTracking(req,res,next);
+  return req.method==='POST'?serviceSubmissions(req,res,next):next();
+});
 // حد صغير للمسارات العامة/المصادقة التي لا ترسل ملفات، حتى لا يستطيع أي شخص بلا حساب
 // إرسال طلبات بعشرات الميغابايت. طلبات خدمات الزوار تستثنى لأنها تحمل مرفقات (حتى 25MB للملف).
 // المحلل الذي يعمل أولاً يعلّم الطلب كمقروء فيتجاوزه المحلل العام الأكبر.
@@ -33,7 +37,7 @@ const smallBodyParsers = [
 ];
 app.use('/api/auth', smallBodyParsers);
 app.use('/api/client-portal', (req, res, next) => {
-  if (req.path.startsWith('/services/requests')) return next();
+  if (['/services/requests','/services/requests/'].includes(req.path)) return next();
   let i = 0;
   const run = err => (err || i >= smallBodyParsers.length) ? next(err) : smallBodyParsers[i++](req, res, run);
   run();

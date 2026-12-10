@@ -136,3 +136,8 @@ body.portal-modern {
 .portal-modern.portal-staff #staffNavigation { max-width: 500px; margin-top:12px; grid-template-columns: repeat(3,minmax(0,1fr)); }
 .portal-modern.portal-staff #staffNavigation button { margin:0; }
 .portal-modern.portal-guest #trackResultContainer b[style*="#fbbf24"] { color:#815700 !important; }
+.portal-modern.portal-guest :is(#savedGuestCard,#manualGuestForm,#manualSaveButton,#successSaveBox,#successSaveButton)[hidden] { display:none !important; }
+.portal-modern.portal-guest #savedGuestCard { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px; }
+.portal-modern.portal-guest #savedGuestExpiry { width:100%; color:var(--text-muted); margin-bottom:2px; }
+.portal-modern.portal-guest :is(#trackSessionFeedback,#successSaveFeedback) { color:var(--text-main); margin-block:8px; }
+.portal-modern.portal-guest #manualSaveButton { width:100%; margin-top:8px; }

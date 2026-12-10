@@ -870,11 +870,16 @@
           <div class="request-number-pill" id="successRequestNo">SR-2026-0001</div>
 
           <div style="display: flex; justify-content: center; gap: 20px; font-size: 0.82rem; color: #cbd5e1; margin-top: 10px; flex-wrap: wrap;">
-            <div>رمز التحقق والمتابعة: <b id="successVerifyCode" style="color: var(--gold);">------</b></div>
+            <details id="successCodeDetails"><summary>إظهار رمز المتابعة عند الحاجة</summary><b id="successVerifyCode" dir="ltr"></b></details>
             <div>تاريخ التقديم: <span id="successDate">--</span></div>
           </div>
         </div>
 
+        <div id="successSaveBox" hidden>
+          <button id="successSaveButton" type="button" class="btn btn-primary" onclick="saveGuestTracking(true)">حفظ المتابعة على هذا الجهاز</button>
+          <p>استخدم هذه الميزة على جهازك الشخصي.</p>
+          <p id="successSaveFeedback" role="status"></p>
+        </div>
         <div id="successServicesSummary" style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 24px; text-align: right; background: rgba(15, 23, 42, 0.5); padding: 14px; border-radius: 12px; border: 1px solid var(--border);">
           <b style="color: #FFFFFF; display: block; margin-bottom: 6px;">الخدمات المشمولة بالطلب:</b>
           <ul id="successServicesList" style="padding-right: 20px; margin: 0; line-height: 1.8;"></ul>
@@ -909,20 +914,31 @@
         </button>
       </div>
 
+      <section id="savedGuestCard" class="card" hidden aria-label="الطلب المحفوظ">
+        <strong>طلبك المحفوظ</strong> <bdi id="savedGuestNumber"></bdi>
+        <p id="savedGuestExpiry"></p>
+        <button type="button" class="btn btn-primary" onclick="openSavedGuest()">متابعة طلبي</button>
+        <button type="button" class="btn btn-secondary" onclick="removeSavedGuest(this)">إزالة من هذا الجهاز</button>
+        <button type="button" class="btn btn-secondary" onclick="openManualGuest()">متابعة طلب آخر</button>
+      </section>
+      <p id="trackSessionFeedback" role="status"></p>
+      <form id="manualGuestForm" onsubmit="event.preventDefault();executeTrackRequest()">
       <div class="form-group">
-        <label class="form-label">رقم الطلب</label>
+        <label class="form-label" for="trackRequestNoInput">رقم الطلب</label>
         <input type="text" id="trackRequestNoInput" placeholder="مثال: SR-2026-0001" class="form-input-srv" style="text-transform: uppercase;">
       </div>
       <div class="form-group">
-        <label class="form-label">رمز التحقق (Verification Code)</label>
-        <input type="text" id="trackVerifyCodeInput" placeholder="رمز المتابعة الذي حصلت عليه عند تقديم الطلب" class="form-input-srv" dir="ltr" style="text-align: right;">
+        <label class="form-label" for="trackVerifyCodeInput">رمز التحقق</label>
+        <input type="password" autocomplete="off" spellcheck="false" id="trackVerifyCodeInput" placeholder="رمز المتابعة الذي حصلت عليه عند تقديم الطلب" class="form-input-srv" dir="ltr" style="text-align: right;">
       </div>
 
       <p style="font-size:0.76rem;color:var(--text-muted);margin-top:10px">تتحدث الردود تلقائيًا أثناء فتح المتابعة. يمكنك أيضًا الضغط على فحص حالة الطلب.</p>
-      <button onclick="executeTrackRequest()" class="btn btn-primary" style="width: 100%; height: 46px; border-radius: 12px; font-weight: 800; margin-top: 10px;">
+      <button type="submit" class="btn btn-primary" style="width: 100%; height: 46px; border-radius: 12px; font-weight: 800; margin-top: 10px;">
         <i class="fa-solid fa-search"></i> فحص حالة الطلب
       </button>
 
+      <button id="manualSaveButton" type="button" class="btn btn-secondary" hidden onclick="saveGuestTracking(false)">حفظ المتابعة على هذا الجهاز</button>
+      </form>
       <div id="trackResultContainer" style="margin-top: 16px; display: none;"></div>
     </div>
   </div>
@@ -1315,7 +1331,12 @@
       document.getElementById('stepSuccess').classList.add('active');
 
       document.getElementById('successRequestNo').innerText = data.request_no;
-      document.getElementById('successVerifyCode').innerText = data.verification_code || '---';
+      document.getElementById('successVerifyCode').textContent = data.verification_code || '';
+      document.getElementById('successCodeDetails').open = false;
+      document.getElementById('successCodeDetails').hidden = !data.verification_code;
+      document.getElementById('successSaveBox').hidden = data.source !== 'guest';
+      document.getElementById('successSaveButton').hidden = false;
+      document.getElementById('successSaveFeedback').textContent = '';
       document.getElementById('successDate').innerText = new Date(data.created_at || Date.now()).toLocaleDateString('ar-YE');
 
       const srvList = document.getElementById('successServicesList');
@@ -1325,6 +1346,7 @@
     }
 
     function resetAndNewRequest() {
+      trackField('successVerifyCode').textContent='';
       selectedServiceIds.clear();
       requestQuantities.clear();
       hasCustomRequest = false;
@@ -1357,36 +1379,130 @@
     // Refresh only while tracking is open; never erase a draft being written.
     let trackRefreshTimer = null;
     let trackRequestSequence = 0;
+    const trackingPath='/api/client-portal/services/requests';
+    const trackField=id=>document.getElementById(id);
+    let savedGuest=null;
+    let usingSavedGuest=false;
+    let activeGuestLookup=false;
+    let manualGuestChosen=false;
+
+    function manualGuestCredentials() {
+      return {request_no:trackField('trackRequestNoInput').value.trim(),verification_code:trackField('trackVerifyCodeInput').value.trim()};
+    }
+
+    function renderSavedGuest(saved) {
+      savedGuest=saved;
+      trackField('savedGuestCard').hidden=!saved;
+      if(!saved)return;
+      trackField('savedGuestNumber').textContent=saved.request_no;
+      trackField('savedGuestExpiry').textContent='محفوظ حتى '+new Date(saved.expires_at).toLocaleDateString('ar-YE');
+    }
+
+    function setTrackingFeedback(message) { trackField('trackSessionFeedback').textContent=message; }
+
     async function openTrackModal() {
-      const modal=document.getElementById('trackModal');
-      modal.style.display = 'flex';
+      const modal=trackField('trackModal');
+      modal.style.display='flex';
       syncTrackingViewport();
-      document.getElementById('trackResultContainer').style.display = 'none';
-      if(trackRefreshTimer)clearInterval(trackRefreshTimer);
-      trackRefreshTimer=setInterval(()=>executeTrackRequest(true),30000);
+      const sequence=++trackRequestSequence;
+      usingSavedGuest=false;
+      activeGuestLookup=false;
+      manualGuestChosen=false;
+      trackField('manualGuestForm').hidden=false;
+      trackField('manualSaveButton').hidden=true;
+      trackField('trackResultContainer').style.display='none';
+      setTrackingFeedback('');
+      renderSavedGuest(null);
+      clearInterval(trackRefreshTimer);
+      trackRefreshTimer=setInterval(()=>{if(activeGuestLookup)executeTrackRequest(true);},30000);
       try {
-        const res=await fetch('/api/client-portal/services/requests/guest-session',{credentials:'same-origin',cache:'no-store'});
-        if(!res.ok||modal.style.display!=='flex')return;
+        const res=await fetch(trackingPath+'/guest-session',{cache:'no-store'});
+        if(!res.ok||sequence!==trackRequestSequence||manualGuestChosen)return;
         const saved=await res.json();
-        if(saved.success&&modal.style.display==='flex'){document.getElementById('trackRequestNoInput').value=saved.request_no;document.getElementById('trackVerifyCodeInput').value=saved.verification_code;await executeTrackRequest();}
+        if(sequence!==trackRequestSequence||manualGuestChosen||!saved.success)return;
+        renderSavedGuest(saved);
+        trackField('manualGuestForm').reset();
+        trackField('manualGuestForm').hidden=true;
       } catch {}
     }
 
     function closeTrackModal() {
-      document.getElementById('trackModal').style.display = 'none';
-      if(trackRefreshTimer){clearInterval(trackRefreshTimer);trackRefreshTimer=null;}
+      trackField('trackModal').style.display='none';
+      trackField('manualGuestForm').reset();
+      trackField('trackResultContainer').replaceChildren();
+      clearInterval(trackRefreshTimer);
+      trackRefreshTimer=null;
       trackRequestSequence++;
     }
 
+    function openManualGuest() {
+      trackRequestSequence++;
+      usingSavedGuest=false;
+      activeGuestLookup=false;
+      manualGuestChosen=true;
+      trackField('manualGuestForm').hidden=false;
+      trackField('manualGuestForm').reset();
+      trackField('manualSaveButton').hidden=true;
+      trackField('trackResultContainer').style.display='none';
+      trackField('trackResultContainer').replaceChildren();
+      trackField('trackRequestNoInput').focus();
+    }
+
+    function openSavedGuest() {
+      if(!savedGuest)return;
+      usingSavedGuest=true;
+      trackField('manualGuestForm').reset();
+      trackField('manualGuestForm').hidden=true;
+      setTrackingFeedback('');
+      return executeTrackRequest();
+    }
+
+    async function saveGuestTracking(fromSuccess) {
+      const button=trackField(fromSuccess?'successSaveButton':'manualSaveButton');
+      const report=fromSuccess ? message=>{trackField('successSaveFeedback').textContent=message;} : setTrackingFeedback;
+      const credentials=fromSuccess ? {request_no:trackField('successRequestNo').textContent,verification_code:trackField('successVerifyCode').textContent} : manualGuestCredentials();
+      button.disabled=true;
+      try {
+        const res=await fetch(trackingPath+'/guest-session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(credentials)});
+        const data=await res.json();
+        if(!res.ok||!data.success)throw new Error(data.message);
+        renderSavedGuest(data);
+        button.hidden=true;
+        const confirmation='تم حفظ الطلب على هذا الجهاز حتى '+new Date(data.expires_at).toLocaleDateString('ar-YE');
+        if(fromSuccess){
+          trackField('successCodeDetails').open=false;
+          report(confirmation);
+        } else if(trackField('trackModal').style.display==='flex'){
+          await openSavedGuest();
+          report(confirmation);
+        }
+      } catch(error){report(error.message||'تعذر حفظ الطلب');}
+      finally{button.disabled=false;}
+    }
+
+    async function removeSavedGuest(button) {
+      button.disabled=true;
+      try {
+        const res=await fetch(trackingPath+'/guest-session',{method:'DELETE'});
+        if(!res.ok)throw new Error('تعذر إزالة الطلب المحفوظ');
+        renderSavedGuest(null);
+        openManualGuest();
+        setTrackingFeedback('أُزيل الطلب المحفوظ من هذا الجهاز. يمكنك إدخال رقم الطلب والرمز مرة أخرى.');
+      } catch(error){setTrackingFeedback(error.message);}
+      finally{button.disabled=false;}
+    }
+
     async function executeTrackRequest(silent = false) {
-      const requestNo = document.getElementById('trackRequestNoInput').value.trim();
-      const verifyCode = document.getElementById('trackVerifyCodeInput').value.trim();
+      const savedMode=usingSavedGuest;
+      const credentials=savedMode?{}:manualGuestCredentials();
+      const {request_no:requestNo,verification_code:verifyCode}=credentials;
       const resContainer = document.getElementById('trackResultContainer');
 
-      if (!requestNo || !verifyCode) {
+      if (!savedMode && (!requestNo || !verifyCode)) {
         if (!silent) alert('يرجى إدخال رقم الطلب ورمز التحقق.');
         return;
       }
+      if(!silent)trackField('manualSaveButton').hidden=true;
       const draftMessage=document.getElementById('guestMessage')?.value || '';
       const draftQuote=document.getElementById('guestQuoteNote')?.value || '';
       if(silent && (draftMessage || draftQuote || (document.activeElement?.tagName==='TEXTAREA' && resContainer.contains(document.activeElement))))return;
@@ -1395,17 +1511,22 @@
       if(!silent)resContainer.innerHTML = '<div style="text-align: center; color: var(--gold);"><i class="fa-solid fa-spinner fa-spin"></i> جاري فحص حالة الطلب...</div>';
 
       try {
-        const url = `/api/client-portal/services/requests/track?request_no=${encodeURIComponent(requestNo)}&verification_code=${encodeURIComponent(verifyCode)}`;
-        const res = await fetch(url, {cache:'no-store', credentials:'same-origin'});
+        const options=savedMode?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(credentials)};
+        const res=await fetch(trackingPath+'/track',{...options,cache:'no-store'});
         const data = await res.json();
-        if(sequence!==trackRequestSequence || document.getElementById('trackModal').style.display!=='flex' || document.getElementById('trackRequestNoInput').value.trim()!==requestNo || document.getElementById('trackVerifyCodeInput').value.trim()!==verifyCode)return;
+        if(sequence!==trackRequestSequence || document.getElementById('trackModal').style.display!=='flex' || savedMode!==usingSavedGuest || (!savedMode && (manualGuestCredentials().request_no!==requestNo || manualGuestCredentials().verification_code!==verifyCode)))return;
         if(silent && ((document.getElementById('guestMessage')?.value||'') || (document.getElementById('guestQuoteNote')?.value||'') || (document.activeElement?.tagName==='TEXTAREA' && resContainer.contains(document.activeElement))))return;
 
+        if(savedMode && (res.status===400 || res.status===404)){
+          renderSavedGuest(null);openManualGuest();setTrackingFeedback('انتهى حفظ المتابعة. أدخل رقم الطلب ورمز التحقق للمتابعة.');return;
+        }
         if (!data || !data.success || !data.request) {
           throw new Error(data?.message || 'الطلب غير موجود');
         }
 
         const r = data.request;
+        activeGuestLookup=true;
+        trackField('manualSaveButton').hidden=savedMode || r.source!=='guest' || !/^[a-f0-9]{28}$/.test(verifyCode||'');
         const panel=document.querySelector('#trackModal .track-modal-panel');
         const oldScroll=panel?.scrollTop||0;
         const statusMap = {
@@ -1467,7 +1588,7 @@
       }
       clearGuestMessageFeedback();button.disabled=true;
       try {
-        const response=await fetch('/api/client-portal/services/requests/guest-message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_no:document.getElementById('trackRequestNoInput').value.trim(),verification_code:document.getElementById('trackVerifyCodeInput').value.trim(),message,...RequestWorkflow.quantityPayload(input.parentElement)})});
+        const response=await fetch('/api/client-portal/services/requests/guest-message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(usingSavedGuest?{}:manualGuestCredentials()),message,...RequestWorkflow.quantityPayload(input.parentElement)})});
         const data=await response.json();
         if(!response.ok || !data.success)throw new Error(data.message||'تعذر إرسال الرسالة');
         input.value='';await executeTrackRequest();
@@ -1482,7 +1603,7 @@
       if(decision==='changes'&&!note){alert('يرجى كتابة الملاحظات');return;}
       if(decision==='accept'&&!await UIDialog.confirm('تأكيد الموافقة على عرض السعر؟'))return;
       try {
-        const response=await fetch('/api/client-portal/services/requests/guest-response',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_no:document.getElementById('trackRequestNoInput').value.trim(),verification_code:document.getElementById('trackVerifyCodeInput').value.trim(),decision,quote_id:quoteId,note})});
+        const response=await fetch('/api/client-portal/services/requests/guest-response',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(usingSavedGuest?{}:manualGuestCredentials()),decision,quote_id:quoteId,note})});
         const data=await response.json();if(!data.success)throw new Error(data.message);await executeTrackRequest();
       } catch(err){alert(err.message||'تعذر إرسال الرد');}
     }

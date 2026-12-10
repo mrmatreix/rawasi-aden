@@ -320,6 +320,23 @@ const MIGRATIONS = [
         CREATE INDEX IF NOT EXISTS idx_request_notifications_user ON notifications(user_id, read_at, request_id);
       `);
     }
+  },
+  {
+    id: '0014_guest_request_saved_sessions',
+    description: 'Revocable browser sessions for guest request tracking',
+    up(db) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS guest_request_sessions (
+          token_hash TEXT PRIMARY KEY,
+          request_id INTEGER NOT NULL REFERENCES service_requests(id) ON DELETE CASCADE,
+          verification_hash TEXT NOT NULL,
+          expires_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_guest_request_sessions_expires ON guest_request_sessions(expires_at);
+        INSERT INTO settings (key, value) VALUES ('guest_request_access_days','90')
+          ON CONFLICT(key) DO UPDATE SET value=excluded.value;
+      `);
+    }
   }
 ];
 
