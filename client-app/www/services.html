@@ -575,12 +575,12 @@
     @media (prefers-reduced-motion: reduce) { *,*::before,*::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
   </style>
 </head>
-<body>
+<body class="portal-modern portal-guest">
 
   <div class="services-page-container">
 
     <!-- Top Bar Navigation -->
-    <div class="services-top-bar">
+    <header class="services-top-bar">
       <div class="brand-guest-header">
         <div class="brand-logo-small">
           <img src="images/logo_clean.png" onerror="this.onerror=null; this.src='images/logo.png';" alt="رواسي عدن">
@@ -588,7 +588,7 @@
         <div>
           <h2 style="font-size: 1.15rem; font-weight: 900; color: #FFFFFF; line-height: 1.2;">شركة رواسي عدن</h2>
           <span id="userModeBadge" class="mode-badge">
-            <i class="fa-solid fa-user-astronaut"></i> وضع الزائر
+            <i class="fa-solid fa-user-astronaut"></i> ووضع الزائر
           </span>
         </div>
       </div>
@@ -602,7 +602,14 @@
           <i class="fa-solid fa-right-to-bracket"></i> <span id="loginBackText">تسجيل الدخول</span>
         </a>
       </div>
-    </div>
+    </header>
+
+    <nav class="portal-role-nav" aria-label="قائمة الخدمات">
+      <a href="index.html"><i class="fa-solid fa-house" aria-hidden="true"></i> الرئيسية</a>
+      <a href="#stepServices" aria-current="page" onclick="goToServicesStep()"><i class="fa-solid fa-list" aria-hidden="true"></i> الخدمات</a>
+      <button type="button" onclick="openTrackModal()"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> متابعة طلب</button>
+      <a href="staff.html"><i class="fa-regular fa-id-badge" aria-hidden="true"></i> فريق العمل</a>
+    </nav>
 
     <!-- ========================================================================= -->
     <!-- الخطوة 1: استعراض واختيار الخدمات (Services Selection Step) -->
@@ -1424,7 +1431,7 @@
             <div style="margin-bottom: 4px;">الحالة: <b style="color: ${st.color};">${escapeHtml(st.text)}</b></div>
             ${r.quoted_amount != null ? `<div style="margin-bottom: 4px;">مبلغ عرض السعر: <b style="color: #34d399;">${escapeHtml(r.quoted_amount)} ${escapeHtml(r.currency || 'YER')}</b></div>` : ''}
             ${r.quote ? `<div style="white-space:pre-wrap;margin-top:10px">تفاصيل العرض: ${escapeHtml(r.quote.details)}<br>مدة التنفيذ: ${escapeHtml(r.quote.duration)}</div>${RequestWorkflow.quoteLines(r.quote)}${r.status === 'quoted' && r.source === 'guest' ? `<textarea id="guestQuoteNote" class="form-input-srv" placeholder="ملاحظاتك عند طلب التعديل"></textarea><button class="btn btn-primary" onclick="guestQuoteResponse(${Number(r.quote.id)},'accept')">الموافقة على العرض</button> <button class="btn btn-secondary" onclick="guestQuoteResponse(${Number(r.quote.id)},'changes')">إعادة العرض بملاحظات</button>` : ''}` : ''}
-            ${r.messages && r.source === 'guest' ? `<div><h4>${r.status === 'clarification' ? 'محادثة خدمة العملاء' : 'مراسلات الطلب'}</h4>${RequestWorkflow.quantityFields(r)}${r.messages.map(m=>`<p>${escapeHtml(m.actor_type==='guest'?'أنت':'رواسي عدن')}: ${escapeHtml(m.message)}</p>`).join('')}<textarea id="guestMessage" class="form-input-srv" maxlength="4000" aria-describedby="guestMessageFeedback" oninput="clearGuestMessageFeedback()" placeholder="اكتب رسالتك"></textarea><p id="guestMessageFeedback" class="guest-message-feedback" role="status" aria-live="polite" hidden></p><button id="guestSendMessageBtn" type="button" class="btn btn-secondary" onclick="guestSendMessage()">إرسال الرسالة</button></div>` : ''}
+            ${r.messages && r.source === 'guest' ? `<div class="portal-thread"><h4>${r.status === 'clarification' ? 'محادثة خدمة العملاء' : 'مراسلات الطلب'}</h4>${RequestWorkflow.quantityFields(r)}${r.messages.map(m=>`<p class="sr-msg ${m.actor_type==='guest'?'mine':'theirs'}"><small>${m.actor_type==='guest'?'أنت':'رواسي عدن'}</small>${escapeHtml(m.message)}</p>`).join('')}<textarea id="guestMessage" class="form-input-srv" maxlength="4000" aria-describedby="guestMessageFeedback" oninput="clearGuestMessageFeedback()" placeholder="اكتب رسالتك"></textarea><p id="guestMessageFeedback" class="guest-message-feedback" role="status" aria-live="polite" hidden></p><button id="guestSendMessageBtn" type="button" class="btn btn-secondary" onclick="guestSendMessage()">إرسال الرسالة</button></div>` : ''}
             <div style="margin-top: 8px; color: var(--text-muted); font-size: 0.75rem;">تاريخ التقديم: ${new Date(r.created_at).toLocaleString('ar-YE')}</div>
           </div>
         `;

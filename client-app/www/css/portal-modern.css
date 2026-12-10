@@ -1,0 +1,138 @@
+/* Shared visual language for the customer, visitor and staff interfaces. */
+body.portal-modern {
+  color-scheme: light;
+  --bg-main: #f2f6fb;
+  --bg-card: #ffffff;
+  --bg-card-hover: #f4f8fc;
+  --bg-input: #edf3f9;
+  --gold: #765300;
+  --gold-hover: #634500;
+  --gold-glow: #e0af4138;
+  --text-main: #142941;
+  --text-muted: #4b617a;
+  --border: #d3dfed;
+  --border-light: #dce6f0;
+  --success: #0e6949;
+  --info: #245884;
+  --warning: #815700;
+  --danger: #9c2e41;
+  --portal-action: #e8ba55;
+  --portal-navy: #132b49;
+  background: var(--bg-main);
+  color: var(--text-main);
+  user-select: text;
+}
+.portal-modern :is(a,button,input,textarea,select,summary):focus-visible {
+  outline: 3px solid #216795;
+  outline-offset: 3px;
+}
+.portal-modern :is(.btn,.icon-btn,.pw-icon-btn,.track-request-btn) { min-height: 44px; }
+.portal-modern :is(.btn,.card,.form-input,.form-select,.form-textarea) { border-radius: 12px; }
+.portal-modern .card { border: 1px solid var(--border); box-shadow: 0 4px 15px #132b4909; }
+.portal-modern .btn-primary, .portal-modern .staff-compose #sendMessage {
+  background: var(--portal-action);
+  color: #241900;
+  box-shadow: none;
+}
+.portal-modern .btn-primary:hover { background: #efc574; }
+.portal-modern :is(.btn-secondary,.btn-outline) { background: var(--bg-input); color: var(--text-main); border-color: var(--border); }
+.portal-modern .top-header, .portal-modern .bottom-nav { background: #fff; border-color: var(--border); }
+.portal-modern .brand-info h1, .portal-modern .header-actions .icon-btn { color: var(--text-main); }
+.portal-modern .brand-logo, .portal-modern .header-actions .icon-btn { background: #edf3f9; border: 1px solid var(--border); }
+.portal-modern .bottom-nav .nav-item { min-height: 48px; margin: 0 2px; padding-inline: 4px; color: var(--text-muted); }
+.portal-modern .bottom-nav .nav-item.active { background: #fff0ca; color: #624300; }
+.portal-modern .bottom-nav .nav-item.active::before { display: none; }
+.portal-modern :is(.modal-content,.modal-header) { background: var(--bg-card); color: var(--text-main); }
+.portal-modern :is(.page-head,.card,.modal-content) :is(h2,h3,h4,p,span,b,a)[style*="color: #FFFFFF"],
+.portal-modern .portal-guest-text { color: var(--text-main) !important; }
+.portal-modern .portal-hero :is(h2,p,div,a), .portal-modern .portal-hero #clientGreeting { color: #fff !important; }
+.portal-modern .portal-hero #pendingInvoicesAlert { color: #ffe3a1 !important; border-color: #e8ba55; }
+.portal-modern .portal-actions h3 { margin-bottom: 10px; }
+.portal-modern .portal-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+.portal-modern .portal-grid a, .portal-modern .portal-role-nav :is(a,button) {
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  background: var(--bg-input); color: var(--text-main); border: 1px solid var(--border);
+  border-radius: 10px; font: inherit; font-weight: 700; padding: 7px 9px; min-height: 44px; text-decoration: none;
+}
+.portal-modern .portal-role-nav { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 7px; margin-bottom: 15px; }
+.portal-modern .portal-role-nav [aria-current="page"] { background: #fff0ca; color: #624300; border-color: #ead1a0; }
+.portal-modern .portal-stage { color: var(--text-muted); margin: 0 16px 8px; font-size: .86rem; }
+.portal-modern .sr-card > ul { margin: 0 16px 12px; padding-inline-start: 18px; }
+.portal-modern .sr-status { white-space: normal; }
+.portal-modern .sr-status.tone-wait, .portal-modern .badge-pending { color: #6c4700; background: #fff0cc; border-color: #ead2a4; }
+.portal-modern .sr-status.tone-ok, .portal-modern .badge-approved { color: #095837; background: #d9f4e8; border-color: #b0dece; }
+.portal-modern .sr-status.tone-info { color: #245884; background: #e6f0fa; border-color: #c3d8ed; }
+.portal-modern .portal-thread { background: #f5f8fc; }
+.portal-modern .sr-msg.mine { color: #104c3b; background: #d9f0e8; border: 1px solid #bedfd5; margin-inline-start: auto; align-self: end; }
+.portal-modern .sr-msg.theirs { color: var(--text-main); background: #e6edf5; border: 1px solid #d2dfed; align-self: start; }
+.portal-modern .portal-message { margin-block: 8px; }
+.portal-modern .sr-chat__compose .btn { width: auto; min-width: 74px; display: flex; gap: 6px; padding-inline: 10px; }
+.portal-modern .portal-thread .sr-msg { overflow-wrap: anywhere; }
+.portal-modern.portal-guest :is(.service-card,.form-box,.selected-summary-bar,.services-hero,.track-modal-panel) {
+  background: var(--bg-card) !important; color: var(--text-main); border-color: var(--border); box-shadow: 0 4px 14px #132b490c;
+}
+.portal-modern.portal-guest :is(.service-card h3,.services-top-bar h2,.hero-heading,.form-section-title,.form-label,#trackModalTitle) { color: var(--text-main) !important; }
+.portal-modern.portal-guest :is(.hero-subtext,.service-desc,.brand-guest-header .mode-badge) { color: var(--text-muted); }
+.portal-modern.portal-guest :is(.filter-pill,.form-input-srv,.track-request-btn,.service-select-btn) {
+  color: var(--text-main); background: var(--bg-input); border-color: var(--border); min-height: 44px;
+}
+.portal-modern.portal-guest :is(.filter-pill.active,.service-card.selected .service-select-btn) { background: #fff0ca; color: #624300; border-color: #e6cd95; }
+.portal-modern.portal-guest .services-hero details { background: #f5f8fc !important; }
+.portal-modern.portal-guest .services-hero summary { color: var(--text-main) !important; }
+.portal-modern.portal-guest #trackResultContainer > div { background: var(--bg-input) !important; color: var(--text-main); }
+.portal-modern.portal-guest #trackResultContainer > div > div:first-child { color: var(--text-main) !important; }
+.portal-modern.portal-guest .portal-thread { padding: 8px; border-radius: 10px; margin-block: 8px; }
+.portal-modern.portal-guest .portal-thread .sr-msg { width: fit-content; margin-block: 5px; }
+.portal-modern.pw-body :is(.pw-header,.pw-nav) { background: #fff; border-color: var(--border); }
+.portal-modern.pw-body :is(.pw-icon-btn,.pw-title h1,.pw-project-head h2) { color: var(--text-main); }
+.portal-modern.portal-staff { padding: 12px 14px; }
+.portal-modern.portal-staff main { max-width: 1160px; }
+.portal-modern.portal-staff header { display: flex; gap: 11px; align-items: center; color: var(--text-main); border-color: var(--border); padding: 9px 0 14px; }
+.portal-modern.portal-staff header img { width: 38px; height: 38px; object-fit: contain; }
+.portal-modern.portal-staff header small { display: block; color: var(--text-muted); }
+.portal-modern.portal-staff :is(section,.card,#alerts,.conversation,.inbox-item,.staff-compose,.request-workflow details,.request-workflow-item) { background: #fff; color: var(--text-main); border: 1px solid var(--border); }
+.portal-modern.portal-staff :is(input,textarea,select) { background: var(--bg-input); color: var(--text-main); border-color: var(--border); }
+.portal-modern.portal-staff :is(.muted,.meta,.empty-messages,.inbox-item small) { color: var(--text-muted); }
+.portal-modern.portal-staff button { background: var(--portal-action); color: #231800; min-height: 44px; }
+.portal-modern.portal-staff :is(button.secondary,.filters button,.inbox-item) { background: #eaf1f8; color: var(--text-main); }
+.portal-modern.portal-staff .filters .selected { background: #fff0ca; color: #624300; }
+.portal-modern.portal-staff .staff-status { display:inline-block; background:#fff0cc; color:#624300; border-radius:20px; padding:4px 9px; font-size:.78rem; margin:5px 6px; }
+.portal-modern.portal-staff .message-bubble { background:#e6edf5; color:var(--text-main); border-color:#cbd9e9; }
+.portal-modern.portal-staff .message-bubble.client { background:#d9f0e8; border-color:#bedfd5; }
+.portal-modern.portal-staff .message-bubble.internal { background:#f0e8fb; border-color:#dcc9ee; color:#452461; }
+.portal-modern.portal-staff .staff-compose { margin-top:14px; padding:12px; border-radius:12px; }
+.portal-modern.portal-staff :is(.hidden,[hidden]) { display:none !important; }
+.portal-modern.portal-staff #notice:not(:empty) { background:#e6f0fa; border:1px solid var(--border); padding:9px; border-radius:10px; }
+@media (min-width:900px) {
+  .portal-modern .app-container { max-width: 1060px; }
+  .portal-modern .portal-grid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+  .portal-modern.portal-staff .staff-columns:has(#detail:not(.hidden)) { display:grid; grid-template-columns:minmax(255px,1fr) minmax(0,2fr); gap:16px; align-items:start; }
+  .portal-modern.portal-staff #workspace { min-width:0; }
+}
+@media (max-width:899px) {
+  .portal-modern.portal-staff.staff-detail-open #workspace { display:none; }
+}
+@media (max-width:480px) {
+  .portal-modern .portal-role-nav :is(a,button) { flex-direction: column; gap:2px; font-size:.75rem; padding:6px 2px; }
+  .portal-modern .portal-grid a { font-size:.88rem; text-align:center; }
+}
+.portal-modern .bottom-nav .nav-item i,
+.portal-modern .header-actions .icon-btn i,
+.portal-modern .portal-grid i,
+.portal-modern .portal-role-nav i {
+  display: inline-grid; place-items:center; min-width: 21px; min-height: 22px;
+  font-family: "Segoe UI Symbol",sans-serif;
+}
+.portal-modern .fa-house::before { content:"⌂"; }
+.portal-modern .fa-building::before { content:"▤"; }
+.portal-modern .fa-list-check::before, .portal-modern .portal-role-nav .fa-list::before { content:"≡"; }
+.portal-modern .fa-comments::before { content:"▱"; }
+.portal-modern .fa-circle-user::before, .portal-modern .fa-id-badge::before { content:"◎"; }
+.portal-modern .header-actions .fa-bell::before { content:"♧"; }
+.portal-modern .portal-grid .fa-file-lines::before { content:"▤"; }
+.portal-modern .portal-grid .fa-credit-card::before { content:"▰"; }
+.portal-modern .portal-role-nav .fa-magnifying-glass::before { content:"⌕"; }
+.portal-modern.portal-staff :is(#notice,#requests .card strong) { color:var(--text-main); }
+.portal-modern.portal-staff #staffNavigation { max-width: 500px; margin-top:12px; grid-template-columns: repeat(3,minmax(0,1fr)); }
+.portal-modern.portal-staff #staffNavigation button { margin:0; }
+.portal-modern.portal-guest #trackResultContainer b[style*="#fbbf24"] { color:#815700 !important; }

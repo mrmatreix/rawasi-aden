@@ -8,6 +8,7 @@ const ClientApp = {
 
   init(activeTab = 'dashboard') {
     this.activeTab = activeTab;
+    document.body.classList.add('portal-modern');
     this.renderHeader();
     this.renderBottomNav();
     this.setupToastContainer();
@@ -30,12 +31,12 @@ const ClientApp = {
           </div>
         </div>
         <div class="header-actions">
-          <a href="notifications.html" class="icon-btn" title="الإشعارات">
-            <i class="fa-solid fa-bell"></i>
+          <a href="notifications.html" class="icon-btn" title="الإشعارات" aria-label="الإشعارات">
+            <i class="fa-regular fa-bell"></i>
             <span id="notifBadgeDot" class="badge-dot" style="display: none;"></span>
           </a>
-          <a href="profile.html" class="icon-btn" title="الملف الشخصي">
-            <i class="fa-solid fa-user-gear"></i>
+          <a href="profile.html" class="icon-btn" title="الملف الشخصي" aria-label="الملف الشخصي">
+            <i class="fa-regular fa-circle-user"></i>
           </a>
         </div>
       </div>
@@ -50,17 +51,18 @@ const ClientApp = {
     if (!navContainer) return;
 
     const tabs = [
-      { id: 'projects', label: 'مشاريعي', icon: 'fa-city', url: 'projects.html' },
-      { id: 'dashboard', label: 'الملخص', icon: 'fa-gauge-high', url: 'dashboard.html' },
-      { id: 'invoices', label: 'المستخلصات', icon: 'fa-file-invoice-dollar', url: 'invoices.html' },
-      { id: 'payments', label: 'الدفعات', icon: 'fa-money-bill-wave', url: 'payments.html' },
-      { id: 'messages', label: 'الرسائل', icon: 'fa-comments', url: 'messages.html' }
+      { id: 'dashboard', label: 'الرئيسية', icon: 'fa-house', url: 'dashboard.html' },
+      { id: 'projects', label: 'المشاريع', icon: 'fa-building', url: 'projects.html' },
+      { id: 'requests', label: 'الطلبات', icon: 'fa-list-check', url: 'service-requests.html' },
+      { id: 'messages', label: 'المحادثات', icon: 'fa-comments', url: 'messages.html' },
+      { id: 'profile', label: 'حسابي', icon: 'fa-circle-user', url: 'profile.html' }
     ];
+    const active = ['invoices','payments'].includes(this.activeTab) ? 'dashboard' : this.activeTab;
 
     navContainer.innerHTML = `
-      <nav class="bottom-nav">
+      <nav class="bottom-nav" aria-label="قائمة العميل">
         ${tabs.map(tab => `
-          <a href="${tab.url}" class="nav-item ${this.activeTab === tab.id ? 'active' : ''}">
+          <a href="${tab.url}" class="nav-item ${active === tab.id ? 'active' : ''}" ${active === tab.id ? 'aria-current="page"' : ''}>
             <i class="fa-solid ${tab.icon}"></i>
             <span>${tab.label}</span>
           </a>
