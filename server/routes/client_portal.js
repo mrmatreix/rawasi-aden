@@ -29,6 +29,7 @@ const {
 const crypto = require('crypto');
 const pushNotificationService = require('../services/pushNotificationService');
 const BoqProgress = require('../services/boqProgressService');
+const requestWorkflow = require('../services/serviceRequestWorkflow');
 
 // تطبيق محدد الطلبات العام لبوابة العملاء
 router.use(checkClientRateLimit);
@@ -493,6 +494,7 @@ router.post('/services/requests', async (req, res) => {
       expected_start_date,
       notes,
       service_ids,
+      request_items,
       attachments = []
     } = req.body;
 
@@ -512,18 +514,29 @@ router.post('/services/requests', async (req, res) => {
       parsedServiceIds = service_ids.split(',').map(id => parseInt(id.trim(), 10)).filter(id => !isNaN(id) && id > 0);
     }
 
-    if (parsedServiceIds.length === 0) {
+    const submittedItems = request_items === undefined ? null : request_items;
+    if (submittedItems !== null && (!Array.isArray(submittedItems) || submittedItems.length < 1 || submittedItems.length > 50))
+      throw requestWorkflow.error(400,'أدخل من بند واحد إلى 50 بندًا');
+    const items = submittedItems ? submittedItems.map(item => {
+      const serviceId = item?.service_id == null ? null : Number(item.service_id);
+      const custom = String(item?.custom_description || '').trim();
+      if ((serviceId === null ? !custom || custom.length > 500 : !Number.isSafeInteger(serviceId) || serviceId <= 0 || custom))
+        throw requestWorkflow.error(400,'اختر خدمة من القائمة أو اكتب وصف الخدمة الجديدة');
+      return { serviceId, custom, quantity: requestWorkflow.quantity(item?.quantity) };
+    }) : [...new Set(parsedServiceIds)].map(serviceId=>({serviceId,custom:'',quantity:null}));
+    if (!items.length || items.length > 50) {
       return res.status(400).json({ success: false, message: 'يرجى اختيار خدمة هندسية واحدة على الأقل' });
     }
 
     // جلب الخدمات المختارة للتأكد من وجودها ونشاطها
+    parsedServiceIds = [...new Set(items.map(item=>item.serviceId).filter(Boolean))];
     const placeholders = parsedServiceIds.map(() => '?').join(',');
-    const activeServices = await db.query(`
+    const activeServices = parsedServiceIds.length ? await db.query(`
       SELECT id, title FROM engineering_services
       WHERE id IN (${placeholders}) AND is_active = 1
-    `, parsedServiceIds);
+    `, parsedServiceIds) : [];
 
-    if (!activeServices || activeServices.length === 0) {
+    if (activeServices.length !== parsedServiceIds.length) {
       return res.status(400).json({ success: false, message: 'الخدمات المختارة غير صالحة أو غير نشطة حالياً' });
     }
 
@@ -595,6 +608,8 @@ router.post('/services/requests', async (req, res) => {
     }
 
     // 5. حفظ الطلب الرئيسي في قاعدة البيانات
+    const cleanCurrency = String(currency || 'YER').trim().toUpperCase();
+    if(!/^[A-Z]{3}$/.test(cleanCurrency))throw requestWorkflow.error(400,'حدد رمز عملة صالحاً');
     const cleanClientName = String(client_name).trim();
     const cleanPhone = normalizeDigits(String(phone).trim());
     const cleanEmail = email ? String(email).trim().toLowerCase() : null;
@@ -633,7 +648,7 @@ router.post('/services/requests', async (req, res) => {
       cleanLocation,
       cleanDesc,
       budgetNum,
-      currency || 'YER',
+      cleanCurrency,
       expected_start_date || null,
       cleanNotes,
       JSON.stringify(savedAttachments),
@@ -644,19 +659,28 @@ router.post('/services/requests', async (req, res) => {
     const requestId = insertResult.lastID || insertResult.insertId;
 
     // 6. حفظ عناصر الخدمات المختارة ضمن الطلب الرئيسي الواحد
-    for (const s of activeServices) {
+    let customServiceId;
+    if (items.some(item=>item.custom)) {
+      await tx.run("INSERT OR IGNORE INTO engineering_services(code,title,is_active) VALUES ('SR-CUSTOM-REQUEST','خدمة أخرى',0)");
+      customServiceId=(await tx.get("SELECT id FROM engineering_services WHERE code='SR-CUSTOM-REQUEST'")).id;
+    }
+    const titles = new Map(activeServices.map(service=>[service.id,service.title]));
+    for (const item of items) {
       await tx.run(`
-        INSERT INTO service_request_items (request_id, service_id, service_title, created_at)
-        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-      `, [requestId, s.id, s.title]);
+        INSERT INTO service_request_items (request_id, service_id, service_title, quantity, custom_description)
+        VALUES (?, ?, ?, ?, ?)
+      `, [requestId, item.serviceId || customServiceId, titles.get(item.serviceId) || 'خدمة أخرى', item.quantity, item.custom || null]);
     }
 
     await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)', [requestId,'system',null,'request_received','مرحباً بكم في رواسي عدن، استلمنا طلبكم وسيتم تحويله للمشرف لمراجعته والتواصل معكم.']);
     if(supervisorId) await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[requestId,'system',null,'supervisor_assigned',`أُحيل الطلب إلى مشرف الخدمة رقم ${supervisorId}`]);
+    await requestWorkflow.notifyStaff(tx, requestId, supervisorId ? [supervisorId] : await requestWorkflow.support(tx),
+      'request_received', `طلب خدمات جديد ${requestNo}`);
 
       return requestId;
     });
     requestCommitted=true;
+    requestWorkflow.broadcast();
 
     // 7. إرسال إشعار داخلي في لوحة التحكم / التدقيق
     try {
@@ -748,11 +772,12 @@ router.get('/services/requests/track', async (req, res) => {
     }
 
     const items = await db.query(`
-      SELECT service_title FROM service_request_items WHERE request_id = ?
+      SELECT id, service_title, quantity, custom_description FROM service_request_items WHERE request_id = ? ORDER BY id
     `, [request.id]);
     if (String(verification_code).length >= 28) {
-      request.quote = await db.get("SELECT id,version,details,duration,amount,currency,state FROM service_request_quotes WHERE request_id=? AND state IN ('sent','accepted') ORDER BY version DESC LIMIT 1",[request.id]);
+      request.quote = await db.get("SELECT id,version,details,duration,amount,currency,state,lines_json FROM service_request_quotes WHERE request_id=? AND state IN ('sent','accepted') ORDER BY version DESC LIMIT 1",[request.id]);
       request.messages = await db.query("SELECT actor_type,message,created_at FROM service_request_events WHERE request_id=? AND event_type IN ('request_received','message_to_client','message_from_client') ORDER BY id",[request.id]);
+      request.items = items;
     }
 
     res.json({
@@ -771,11 +796,14 @@ router.post('/services/requests/guest-message', async (req,res) => {
   const {request_no,verification_code}=req.body, message=String(req.body.message||'').trim();
   if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !message || message.length>4000)return res.status(400).json({success:false,message:'أدخل رمز المتابعة والرسالة'});
   try {
-    const request=await db.get("SELECT id FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
-    if(!request)return res.status(404).json({success:false,message:'الطلب غير موجود'});
-    await db.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[request.id,'guest',null,'message_from_client',message]);
+    await db.transaction(async tx=>{
+      const request=await tx.get("SELECT id,request_no,status FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
+      if(!request)throw requestWorkflow.error(404,'الطلب غير موجود');
+      await requestWorkflow.customerMessage(tx,request,'guest',null,message,req.body.quantities);
+    });
+    requestWorkflow.broadcast();
     res.json({success:true});
-  }catch(err){res.status(500).json({success:false,message:'تعذر إرسال الرسالة'});}
+  }catch(err){res.status(err.statusCode||500).json({success:false,message:err.statusCode?err.message:'تعذر إرسال الرسالة'});}
 });
 
 router.post('/services/requests/guest-response', async (req,res) => {
@@ -785,7 +813,7 @@ router.post('/services/requests/guest-response', async (req,res) => {
     return res.status(400).json({success:false,message:'بيانات الرد غير صالحة؛ للطلبات القديمة يرجى التواصل مع الإدارة'});
   try {
     const result=await db.transaction(async tx=>{
-      const request=await tx.get("SELECT id,status FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
+      const request=await tx.get("SELECT id,request_no,status,assigned_to FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
       if(!request)return {status:404,message:'الطلب غير موجود'};
       const quote=await tx.get("SELECT id FROM service_request_quotes WHERE request_id=? AND state='sent' ORDER BY version DESC LIMIT 1",[request.id]);
       if(request.status!=='quoted'||!quote||Number(quote.id)!==Number(quote_id))return {status:409,message:'العرض تغير أو تمت الإجابة عليه'};
@@ -793,8 +821,10 @@ router.post('/services/requests/guest-response', async (req,res) => {
       if(!updated.changes)return {status:409,message:'حالة الطلب تغيرت'};
       await tx.run('UPDATE service_request_quotes SET state=?,client_response=?,client_responded_at=CURRENT_TIMESTAMP WHERE id=?',[decision==='accept'?'accepted':'changes_requested',note,quote.id]);
       await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[request.id,'guest',null,decision==='accept'?'client_accepted':'client_changes',note]);
+      await requestWorkflow.notifyStaff(tx,request.id,[request.assigned_to],decision==='accept'?'client_accepted':'client_changes',`تم تسجيل قرار العميل بشأن الطلب ${request.request_no}`);
       return {status:200};
     });
+    if(result.status===200)requestWorkflow.broadcast();
     res.status(result.status).json({success:result.status===200,...result});
   } catch(err){console.error('guest quote response',err);res.status(500).json({success:false,message:'تعذر تسجيل الرد'});}
 });
@@ -809,8 +839,9 @@ router.get('/my-service-requests', async (req, res) => {
   try {
     const requests = await db.query(`SELECT id,request_no,project_name,status,created_at,updated_at FROM service_requests WHERE client_user_id=? ORDER BY id DESC`,[req.clientUser.id]);
     for (const request of requests) {
-      request.quote = await db.get(`SELECT id,version,details,duration,amount,currency,state,client_response,approved_at FROM service_request_quotes WHERE request_id=? AND state IN ('sent','accepted') ORDER BY version DESC LIMIT 1`,[request.id]);
+      request.quote = await db.get(`SELECT id,version,details,duration,amount,currency,state,client_response,approved_at,lines_json FROM service_request_quotes WHERE request_id=? AND state IN ('sent','accepted') ORDER BY version DESC LIMIT 1`,[request.id]);
       request.messages = await db.query("SELECT actor_type,message,created_at FROM service_request_events WHERE request_id=? AND event_type IN ('request_received','message_to_client','message_from_client') ORDER BY id",[request.id]);
+      request.items = await db.query('SELECT id,service_title,quantity,custom_description FROM service_request_items WHERE request_id=? ORDER BY id',[request.id]);
     }
     res.json({success:true,requests});
   } catch(err) { console.error('client requests',err); res.status(500).json({success:false,message:'تعذر جلب الطلبات'}); }
@@ -820,10 +851,14 @@ router.post('/my-service-requests/:id/message', async (req,res) => {
   const id=Number(req.params.id), message=String(req.body.message||'').trim();
   if(!message || message.length>4000) return res.status(400).json({success:false,message:'أدخل رسالة لا تزيد عن 4000 حرف'});
   try {
-    if(!(await db.get('SELECT id FROM service_requests WHERE id=? AND client_user_id=?',[id,req.clientUser.id]))) return res.status(404).json({success:false,message:'الطلب غير موجود'});
-    await db.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'client',req.clientUser.id,'message_from_client',message]);
+    await db.transaction(async tx=>{
+      const request=await tx.get('SELECT id,request_no,status FROM service_requests WHERE id=? AND client_user_id=?',[id,req.clientUser.id]);
+      if(!request)throw requestWorkflow.error(404,'الطلب غير موجود');
+      await requestWorkflow.customerMessage(tx,request,'client',req.clientUser.id,message,req.body.quantities);
+    });
+    requestWorkflow.broadcast();
     res.json({success:true});
-  } catch(err) {res.status(500).json({success:false,message:'تعذر إرسال الرسالة'});}
+  } catch(err) {res.status(err.statusCode||500).json({success:false,message:err.statusCode?err.message:'تعذر إرسال الرسالة'});}
 });
 
 router.post('/my-service-requests/:id/response', async (req,res) => {
@@ -832,7 +867,7 @@ router.post('/my-service-requests/:id/response', async (req,res) => {
   try {
     const result=await db.transaction(async tx=>{
       const id=Number(req.params.id);
-      const request=await tx.get('SELECT id,status FROM service_requests WHERE id=? AND client_user_id=?',[id,req.clientUser.id]);
+      const request=await tx.get('SELECT id,request_no,status,assigned_to FROM service_requests WHERE id=? AND client_user_id=?',[id,req.clientUser.id]);
       if(!request) return {status:404,message:'الطلب غير موجود'};
       const quote=await tx.get("SELECT id FROM service_request_quotes WHERE request_id=? AND state='sent' ORDER BY version DESC LIMIT 1",[id]);
       if(request.status!=='quoted'||!quote||quote.id!==Number(req.body.quote_id)) return {status:409,message:'العرض تغير أو تمت الإجابة عليه'};
@@ -840,8 +875,10 @@ router.post('/my-service-requests/:id/response', async (req,res) => {
       if(!update.changes)return {status:409,message:'حالة الطلب تغيرت'};
       await tx.run('UPDATE service_request_quotes SET state=?,client_response=?,client_responded_at=CURRENT_TIMESTAMP WHERE id=?',[decision==='accept'?'accepted':'changes_requested',note,quote.id]);
       await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'client',req.clientUser.id,decision==='accept'?'client_accepted':'client_changes',note]);
+      await requestWorkflow.notifyStaff(tx,id,[request.assigned_to],decision==='accept'?'client_accepted':'client_changes',`تم تسجيل قرار العميل بشأن الطلب ${request.request_no}`);
       return {status:200};
     });
+    if(result.status===200)requestWorkflow.broadcast();
     res.status(result.status).json({success:result.status===200,...result});
   } catch(err) {console.error('client quote response',err);res.status(500).json({success:false,message:'تعذر تسجيل الرد'});}
 });

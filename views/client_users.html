@@ -174,6 +174,8 @@
     }
     @media (prefers-reduced-motion: reduce) { .rq-log__body { scroll-behavior: auto; } }
   </style>
+<link rel="stylesheet" href="/client-app/css/request-workflow.css">
+<script src="/client-app/js/request-workflow-ui.js"></script>
 </head>
 <body class="min-h-screen pb-12">
 
@@ -502,7 +504,7 @@
               <option value="new">طلبات جديدة</option>
               <option value="under_review">قيد المراجعة الفنية</option>
               <option value="pricing">جاري التسعير</option>
-              <option value="pending_manager">بانتظار موافقة المدير</option>
+              <option value="clarification">بانتظار توضيح العميل</option><option value="awaiting_catalog">بانتظار اعتماد تسعيرة</option><option value="pending_manager">بانتظار موافقة المدير</option>
               <option value="manager_changes">أعيد من المدير للتعديل</option>
               <option value="quoted">تم إرسال عرض السعر</option>
               <option value="client_changes">أعيد بملاحظات العميل</option>
@@ -1025,12 +1027,12 @@
           <select id="srvMessageRecipient" class="w-full custom-input rounded-xl p-2 text-xs"><option value="visitor">الزائر / العميل</option></select>
           <textarea id="srvMessage" rows="2" class="w-full custom-input rounded-xl p-2 text-xs" placeholder="رسالة للعميل بشأن الطلب"></textarea>
           <button id="btnSendRequestMessage" type="button" onclick="sendRequestMessage()" class="px-3 py-2 bg-slate-700 text-white rounded-lg text-xs font-bold">إرسال الرد لموافقة المدير</button>
-          <label for="srvQuoteDetails" class="block text-xs font-bold text-slate-300">تفاصيل عرض المشرف: البنود والكميات وأسعارها والشروط</label>
-          <textarea id="srvQuoteDetails" rows="4" class="w-full custom-input rounded-xl p-2 text-xs" placeholder="مثال: أعمال تنظيف، الكمية 2، سعر الوحدة 5000، الإجمالي 10000"></textarea>
+          <div id="srvPricingWorkflow"></div><label for="srvQuoteDetails" class="block text-xs font-bold text-slate-300">شروط عرض السعر</label>
+          <textarea id="srvQuoteDetails" rows="4" class="w-full custom-input rounded-xl p-2 text-xs" placeholder="نطاق التنفيذ والشروط التي سيقرأها العميل"></textarea>
           <input id="srvQuoteDuration" class="w-full custom-input rounded-xl p-2 text-xs" placeholder="مدة التنفيذ المقترحة">
           <div class="flex flex-wrap gap-2">
-            <button id="btnSubmitRequestQuote" type="button" onclick="submitRequestQuote()" class="px-3 py-2 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold">إرسال العرض لموافقة المدير العام</button>
-            <button id="btnApproveRequestQuote" type="button" disabled onclick="managerRequestDecision('approve')" class="px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-bold">موافقة المدير وإرسال العرض</button>
+            <button id="btnSubmitRequestQuote" type="button" onclick="submitRequestQuote()" class="px-3 py-2 bg-amber-500 text-slate-950 rounded-lg text-xs font-bold">اعتماد وتحويل إلى مدير الإدارة</button>
+            <button id="btnApproveRequestQuote" type="button" disabled onclick="managerRequestDecision('approve')" class="px-3 py-2 bg-emerald-700 text-white rounded-lg text-xs font-bold">موافقة نهائية وإرسال العرض للعميل</button>
             <button id="btnReturnRequestQuote" type="button" disabled onclick="managerRequestDecision('return')" class="px-3 py-2 bg-rose-700 text-white rounded-lg text-xs font-bold">إعادة العرض للتعديل</button>
           </div>
           <textarea id="srvManagerNote" rows="2" class="w-full custom-input rounded-xl p-2 text-xs" placeholder="ملاحظات المدير عند الإعادة"></textarea>
@@ -1058,8 +1060,8 @@
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-slate-300 mb-1.5">مبلغ عرض السعر المقترح</label>
-              <input type="number" id="srvReqQuoteAmountInput" placeholder="أدخل مبلغ العرض..." class="w-full custom-input rounded-xl px-3 py-2 text-xs focus:outline-none">
+              <label class="block text-xs font-bold text-slate-300 mb-1.5">إجمالي عرض السعر المحسوب</label>
+              <input type="number" id="srvReqQuoteAmountInput" readonly class="w-full custom-input rounded-xl px-3 py-2 text-xs focus:outline-none">
             </div>
           </div>
 
@@ -2449,7 +2451,7 @@
         }
 
         const r = data.request;
-        window.currentRequestAssignment={assignedTo:Number(r.assigned_to)||null,userId:Number(access.user_id),manager:!!access.is_manager,source:r.source};
+        window.currentRequestAssignment={assignedTo:Number(r.assigned_to)||null,userId:Number(access.user_id),manager:!!access.is_manager,source:r.source,status:r.status};
         window.currentServiceQuote = (r.quotes || [])[0] || null;
         const editable=!!access.can_edit, manager=!!access.is_manager;
         document.getElementById('btnSendRequestMessage').textContent=access.is_manager?'إرسال الرسالة':'إرسال الرسالة (رد الزائر يحتاج موافقة المدير)';
@@ -2466,11 +2468,15 @@
         for(const button of ['btnApproveRequestQuote','btnReturnRequestQuote','srvManagerNote'])document.getElementById(button).style.display=manager?'':'none';
         document.getElementById('srvReqStatusSelect').querySelector('option[value="pricing"]').disabled=!access.can_review;
         document.getElementById('btnConvertToProject').style.display=access.can_convert?'':'none';
+        const canPrice=access.can_review&&Number(access.user_id)===Number(r.assigned_to)&&['pricing','manager_changes','client_changes'].includes(r.status);
+        for(const f of ['srvQuoteDetails','srvQuoteDuration'])document.getElementById(f).disabled=!canPrice;
+        document.getElementById('btnSendRequestMessage').disabled=r.status==='clarification'&&!access.can_clarify;
+        const sendWorkflow=async(action,body)=>{const base='/api/admin/client-users/service-requests';const response=await fetch(base+(action==='pricing-catalog'?'/pricing-catalog':'/'+r.id+'/'+action),{method:'POST',headers:getAuthHeaders({'Content-Type':'application/json'}),body:JSON.stringify(body)});const result=await response.json();if(!result.success)throw new Error(result.message);return result;};
         const pendingQuote=window.currentServiceQuote?.state==='pending_manager' && r.status==='pending_manager';
         document.getElementById('btnApproveRequestQuote').disabled=!pendingQuote;
         document.getElementById('btnReturnRequestQuote').disabled=!pendingQuote;
         const hint=document.getElementById('srvQuoteWorkflowHint');
-        hint.textContent=pendingQuote?(manager?'عرض السعر جاهز لموافقة المدير. اعتمد العرض لإرساله للزائر.':'العرض بانتظار موافقة المدير العام.'):r.status==='quoted'?'تم اعتماد عرض السعر وإرساله للعميل.':"لا يوجد عرض بانتظار موافقة المدير. عيّن المسؤول، واحفظ مراجعة الطلب بحالة «جاري التسعير»، وأدخل التفاصيل والمدة والمبلغ، ثم اضغط «إرسال العرض لموافقة المدير العام». إذا أردت اعتماد رسالة نصية فاستخدم زر «اعتماد الرد وإرساله» الظاهر بجانب الرسالة.";
+        hint.textContent=RequestWorkflow.statusText(r.status);
         for(const button of [document.getElementById('btnApproveRequestQuote'),document.getElementById('btnReturnRequestQuote')]){button.style.opacity=pendingQuote?'1':'0.45';button.title=pendingQuote?'':'لا يوجد عرض سعر بانتظار الموافقة';}
         renderPendingReplies(r, manager, contactsData?.contacts || []);
         document.getElementById('srvQuoteDetails').value = window.currentServiceQuote?.details || '';
@@ -2535,6 +2541,7 @@
         assignedSelect.value = r.assigned_to || '';
         document.getElementById('srvReqQuoteAmountInput').value = window.currentServiceQuote?.amount ?? r.quoted_amount ?? '';
         document.getElementById('srvReqAdminNotesInput').value = r.admin_notes || '';
+        window.quoteSelection=RequestWorkflow.mount(document.getElementById('srvPricingWorkflow'),{request:r,access,amount:document.getElementById('srvReqQuoteAmountInput'),submit:document.getElementById('btnSubmitRequestQuote'),send:sendWorkflow,reload:()=>openServiceRequestModal(r.id),report:(msg,error)=>showToast(msg,error?'error':'success'),getCatalog:()=>fetch('/api/admin/client-users/service-requests/pricing-catalog',{headers:getAuthHeaders()}).then(response=>response.json())});
 
         // If converted already, adjust button
         const convertBtn = document.getElementById('btnConvertToProject');
@@ -2566,15 +2573,15 @@
 
     async function submitRequestQuote() {
       try {
-        const response = await fetch(`/api/admin/client-users/service-requests/${currentServiceRequestId}/quote`, {method:'POST',headers:getAuthHeaders({'Content-Type':'application/json'}),body:JSON.stringify({details:document.getElementById('srvQuoteDetails').value,duration:document.getElementById('srvQuoteDuration').value,amount:document.getElementById('srvReqQuoteAmountInput').value})});
+        const response = await fetch(`/api/admin/client-users/service-requests/${currentServiceRequestId}/quote`, {method:'POST',headers:getAuthHeaders({'Content-Type':'application/json'}),body:JSON.stringify({details:document.getElementById('srvQuoteDetails').value,duration:document.getElementById('srvQuoteDuration').value,lines:window.quoteSelection()})});
         const data = await response.json(); if (!data.success) throw new Error(data.message);
-        showToast('أُرسل العرض إلى المدير العام', 'success'); await openServiceRequestModal(currentServiceRequestId); loadServiceRequests();
+        showToast(data.message, 'success'); await openServiceRequestModal(currentServiceRequestId); loadServiceRequests();
       } catch(err) { showToast(err.message || 'تعذر إرسال العرض','error'); }
     }
     async function sendRequestMessage() {
       const assignment=window.currentRequestAssignment;
       const recipient=document.getElementById('srvMessageRecipient').value;
-      if(recipient==='visitor' && assignment?.source==='guest' && !assignment.manager && (!assignment.assignedTo || assignment.assignedTo===assignment.userId)) {
+      if(recipient==='visitor' && assignment?.source==='guest' && assignment.status!=='clarification' && !assignment.manager && (!assignment.assignedTo || assignment.assignedTo===assignment.userId)) {
         if(await UIDialog.confirm('يُفضّل تعيين المشرف المختص للرد. اضغط موافق لاختيار المشرف، أو إلغاء لتخطي التعيين وإرسال الرد لموافقة المدير.')) {document.getElementById('srvReqAssigneeSelect').focus();document.getElementById('srvReqAssigneeSelect').scrollIntoView({behavior:'smooth',block:'center'});return;}
       }
       try {const internal=recipient!=='visitor';const response=await fetch(`/api/admin/client-users/service-requests/${currentServiceRequestId}/${internal?'internal-message':'message'}`,{method:'POST',headers:getAuthHeaders({'Content-Type':'application/json'}),body:JSON.stringify({message:document.getElementById('srvMessage').value,recipient_id:internal?Number(recipient):undefined,send_direct:!internal&&!!assignment?.manager})});const data=await response.json();if(!data.success)throw new Error(data.message);document.getElementById('srvMessage').value='';showToast(data.pending_approval?'أُرسل الرد لموافقة المدير العام':'تم إرسال الرسالة','success');await openServiceRequestModal(currentServiceRequestId);} catch(err){showToast(err.message||'تعذر إرسال الرسالة','error');}
@@ -2585,7 +2592,7 @@
       try {
         const response = await fetch(`/api/admin/client-users/service-requests/${currentServiceRequestId}/manager-decision`, {method:'POST',headers:getAuthHeaders({'Content-Type':'application/json'}),body:JSON.stringify({decision,quote_id:window.currentServiceQuote?.id,note:document.getElementById('srvManagerNote').value})});
         const data = await response.json(); if (!data.success) throw new Error(data.message);
-        showToast('تم تسجيل قرار المدير', 'success'); await openServiceRequestModal(currentServiceRequestId); loadServiceRequests();
+        showToast(data.message, 'success'); await openServiceRequestModal(currentServiceRequestId); loadServiceRequests();
       } catch(err) { showToast(err.message || 'تعذر تسجيل القرار','error'); }
     }
 
@@ -2601,14 +2608,13 @@
       const id = document.getElementById('srvReqId').value;
       const status = document.getElementById('srvReqStatusSelect').value;
       const assigned_to = document.getElementById('srvReqAssigneeSelect').value || null;
-      const quoted_amount = document.getElementById('srvReqQuoteAmountInput').value || null;
       const admin_notes = document.getElementById('srvReqAdminNotesInput').value.trim();
 
       try {
         const res = await fetch(`/api/admin/client-users/service-requests/${id}`, {
           method: 'PUT',
           headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-          body: JSON.stringify({ status, assigned_to, quoted_amount, admin_notes })
+          body: JSON.stringify({ status, assigned_to, admin_notes })
         });
         const data = await res.json();
 
@@ -2693,7 +2699,7 @@
     }
 
     /* ===== سجل المراسلات والإجراءات: فقاعات للمراسلات وخط زمني للإجراءات ===== */
-    const REQUEST_STATUS_LABELS = { new:'طلب جديد', under_review:'قيد المراجعة', pricing:'جاري التسعير', pending_manager:'بانتظار موافقة المدير', manager_changes:'أعيد من المدير للتعديل', client_changes:'أعيد بملاحظات العميل', client_accepted:'موافق عليه من العميل', quoted:'تم عرض السعر', converted:'محول لمشروع', rejected:'ملغي / معتذر' };
+    const REQUEST_STATUS_LABELS = { clarification:'بانتظار توضيح العميل', awaiting_catalog:'بانتظار اعتماد تسعيرة', new:'طلب جديد', under_review:'قيد المراجعة', pricing:'جاري التسعير', pending_manager:'بانتظار موافقة المدير', manager_changes:'أعيد من المدير للتعديل', client_changes:'أعيد بملاحظات العميل', client_accepted:'موافق عليه من العميل', quoted:'تم عرض السعر', converted:'محول لمشروع', rejected:'ملغي / معتذر' };
 
     function setRequestLogFilter(filter) {
       const body = document.getElementById('srvQuoteHistory');

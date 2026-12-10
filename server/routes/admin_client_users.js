@@ -39,6 +39,16 @@ const { logAudit } = require('../services/auditService');
 const toEnglishDigits = (value) => String(value ?? '').replace(/[٠-٩]/g, digit => '0123456789'['٠١٢٣٤٥٦٧٨٩'.indexOf(digit)]);
 const parseDisplayOrder = (value) => Number(toEnglishDigits(value)) || 0;
 const retention = require('../services/serviceRequestRetentionService');
+const workflow = require('../services/serviceRequestWorkflow');
+const { hasUserPermission } = require('../middleware/security');
+const pricingStates = ['pricing','client_changes','manager_changes'];
+const reviewStates = ['new','under_review',...pricingStates];
+const workflowFailure = (res, err) => {
+  if (!err.statusCode) console.error('Service request workflow:',err);
+  return res.status(err.statusCode || 500).json({success:false,message:err.statusCode ? err.message : 'تعذر إتمام إجراء الطلب'});
+};
+const isReviewer = (user, request) => Number(request.assigned_to) === Number(user.id)
+  && hasUserPermission(user,'client_app:requests_review');
 function isRequestSupervisor(user) {
   if(!user)return false;
   let permissions=[];try{permissions=JSON.parse(user.permissions||user.role_permissions||'[]');}catch{}
@@ -1120,7 +1130,33 @@ router.get('/service-requests', async (req, res) => {
 router.get('/service-requests/workflow-access', async (req,res) => {
   const can=permission=>require('../middleware/security').hasUserPermission(req.user,permission);
   res.set('Cache-Control','no-store');
-  res.json({success:true,access:{user_id:req.user.id,can_view:can('client_app:requests_view'),can_edit:can('client_app:requests_edit'),can_review:can('client_app:requests_review'),can_convert:can('client_app:requests_convert'),can_assign_supervisor:canAssignServiceRequests(req.user),can_assign:await canAssignRequests(req.user),is_scoped_supervisor:isScopedRequestSupervisor(req.user),is_manager:req.user.role==='admin'}});
+  res.json({success:true,access:{user_id:req.user.id,can_view:can('client_app:requests_view'),can_edit:can('client_app:requests_edit'),can_review:can('client_app:requests_review'),can_convert:can('client_app:requests_convert'),can_assign_supervisor:canAssignServiceRequests(req.user),can_assign:await canAssignRequests(req.user),can_clarify:canAssignServiceRequests(req.user),is_scoped_supervisor:isScopedRequestSupervisor(req.user),is_manager:req.user.role==='admin'}});
+});
+
+router.get('/service-requests/notification-stream', (req,res) => {
+  res.set({'Content-Type':'text/event-stream','Cache-Control':'no-store','X-Accel-Buffering':'no'});
+  res.flushHeaders();
+  const refresh = () => res.write('event: refresh\ndata: {}\n\n');
+  const unsubscribe = workflow.subscribe(refresh);
+  const heartbeat = setInterval(()=>res.write(': heartbeat\n\n'),20000);
+  const expiry = setTimeout(()=>res.end(),5*60*1000);
+  res.once('close',()=>{unsubscribe();clearInterval(heartbeat);clearTimeout(expiry);});
+  refresh();
+});
+
+router.get('/service-requests/pricing-catalog', async (req,res) => {
+  try {
+    const [rates,services]=await Promise.all([workflow.rates(db,null),db.query('SELECT id,title FROM engineering_services WHERE is_active=1 ORDER BY title')]);
+    res.json({success:true,rates,services});
+  } catch(err) { return workflowFailure(res,err); }
+});
+
+router.post('/service-requests/pricing-catalog', async (req,res) => {
+  if(req.user.role!=='admin')return res.status(403).json({success:false,message:'اعتماد التعرفة متاح لمدير الإدارة فقط'});
+  try {
+    const id=await db.transaction(tx=>workflow.saveRate(tx,req.body,req.user.id));
+    return res.status(201).json({success:true,id,message:'اعتُمدت تعرفة الخدمة'});
+  } catch(err) {return workflowFailure(res,err);}
 });
 
 router.get('/service-requests/contacts', async (req,res) => {
@@ -1140,7 +1176,7 @@ router.get('/service-requests/inbox', async (req,res) => {
       (SELECT MAX(e.id) FROM service_request_events e WHERE e.request_id=sr.id AND e.event_type='message_from_client') AS last_guest,
       (SELECT MAX(e.id) FROM service_request_events e WHERE e.request_id=sr.id AND e.event_type='message_to_client') AS last_reply,
       (SELECT MAX(e.id) FROM service_request_events e WHERE e.request_id=sr.id AND (e.event_type IN ('message_from_client','message_to_client','message_pending_approval','message_declined') OR e.event_type IN (?,?))) AS last_message
-      FROM service_requests sr WHERE sr.source='guest' ${scope} ORDER BY sr.updated_at DESC,sr.id DESC`,[`internal_to_${userId}`,`internal_to_${userId}`,`internal_read_to_${userId}`,...params]);
+      FROM service_requests sr WHERE 1=1 ${scope} ORDER BY sr.updated_at DESC,sr.id DESC`,[`internal_to_${userId}`,`internal_to_${userId}`,`internal_read_to_${userId}`,...params]);
     const prefix=`staff_message_read_${userId}_`;
     const marks=await db.query('SELECT `key`,value FROM settings WHERE `key` LIKE ?',[prefix+'%']);
     const read=new Map((marks||[]).map(row=>[row.key,Number(row.value)||0]));
@@ -1169,8 +1205,10 @@ router.get('/service-requests/alerts', async (req,res) => {
     const work=admin ? `(sr.status='pending_manager' OR EXISTS (SELECT 1 FROM service_request_events e WHERE e.request_id=sr.id AND e.event_type='message_pending_approval') OR ${unanswered} OR ${internal})` : `((sr.assigned_to=? AND (sr.status IN ('new','under_review','pricing','client_changes','manager_changes') OR ${unanswered} OR ${returnedMessage})) OR ${internal}${customerSupport?" OR sr.status='new'":''})`;
     const rows=await db.query(`SELECT sr.id,sr.request_no,sr.client_name,sr.status,sr.updated_at,
       (SELECT COUNT(*) FROM service_request_events e WHERE e.request_id=sr.id AND e.event_type='message_pending_approval') AS pending_messages
-      FROM service_requests sr WHERE sr.source='guest' AND ${isScopedRequestSupervisor(req.user)?`sr.assigned_to=${Number(req.user.id)} AND `:''}${work}
-      ORDER BY sr.updated_at DESC, sr.id DESC LIMIT 100`,admin?[]:[req.user.id]);
+      FROM service_requests sr WHERE ${isScopedRequestSupervisor(req.user)?`sr.assigned_to=${Number(req.user.id)} AND `:''}
+        (${work} OR EXISTS (SELECT 1 FROM notifications n WHERE n.request_id=sr.id AND n.user_id=? AND n.read_at IS NULL))
+      ORDER BY sr.updated_at DESC, sr.id DESC LIMIT 100`,admin?[req.user.id]:[req.user.id,req.user.id]);
+    res.set('Cache-Control','no-store');
     res.json({success:true,alerts:(rows||[]).map(r=>({id:r.id,request_no:r.request_no,client_name:r.client_name,status:r.status,pending_messages:admin?Number(r.pending_messages||0):0,updated_at:r.updated_at}))});
   } catch(err){console.error('guest request alerts',err);res.status(500).json({success:false,message:'تعذر تحميل تنبيهات ردود الزوار'});}
 });
@@ -1209,6 +1247,7 @@ router.get('/service-requests/:id', async (req, res) => {
       WHERE sri.request_id = ?
     `, [id]);
     await db.run('UPDATE service_request_events SET event_type=? WHERE request_id=? AND event_type=?',[`internal_read_to_${Number(req.user.id)}`,id,`internal_to_${Number(req.user.id)}`]);
+    await db.run('UPDATE notifications SET read_at=CURRENT_TIMESTAMP WHERE request_id=? AND user_id=? AND read_at IS NULL',[id,req.user.id]);
     const quotes = await db.query('SELECT * FROM service_request_quotes WHERE request_id = ? ORDER BY version DESC', [id]);
     const events = await db.query('SELECT * FROM service_request_events WHERE request_id = ? ORDER BY id DESC', [id]);
 
@@ -1224,7 +1263,11 @@ router.get('/service-requests/:id', async (req, res) => {
       request: {
         ...request,
         attachments,
-        items: items || [], quotes, events
+        items: items || [], quotes, events,
+        rates: await workflow.rates(db, request.currency || 'YER'),
+        proposed: await db.query(`SELECT a.item_id,a.note FROM request_approvals a WHERE a.request_id=? AND a.action='rate_requested'
+          AND NOT EXISTS (SELECT 1 FROM request_approvals b WHERE b.request_id=a.request_id AND b.item_id=a.item_id AND b.action='rate_approved' AND b.id>a.id)
+          ORDER BY a.id DESC`,[id])
       }
     });
   } catch (err) {
@@ -1248,9 +1291,11 @@ router.put('/service-requests/:id/assignee', async (req,res) => {
       const request=await tx.get('SELECT id FROM service_requests WHERE id=?',[id]);if(!request)return false;
       await tx.run('UPDATE service_requests SET assigned_to=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',[assigneeId,id]);
       await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'staff',req.user.id,'request_assigned',`تم إسناد الطلب للمستخدم ${assigneeId}`]);
+      await workflow.notifyStaff(tx,id,[assigneeId],'request_assigned','تم إسناد طلب خدمات إليك');
       return true;
     });
     if(!saved)return res.status(404).json({success:false,message:'الطلب غير موجود'});
+    workflow.broadcast();
     await logAudit(req,{action:'SERVICE_REQUEST_ASSIGNED',entity_type:'service_requests',entity_id:id,details:`إسناد الطلب للمستخدم ${assigneeId}`});
     res.json({success:true});
   } catch(err){console.error('assign service request',err);res.status(500).json({success:false,message:'تعذر تعيين المسؤول'});}
@@ -1259,7 +1304,8 @@ router.put('/service-requests/:id/assignee', async (req,res) => {
 router.put('/service-requests/:id', async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
-    const { status, assigned_to, admin_notes, quoted_amount } = req.body;
+    const { status, assigned_to, admin_notes } = req.body;
+    if (req.body.quoted_amount !== undefined) return res.status(400).json({success:false,message:'يُحتسب مبلغ العرض من التعرفة المعتمدة'});
 
     const request = await db.get(`SELECT * FROM service_requests WHERE id = ?`, [id]);
     if (!request) {
@@ -1277,20 +1323,23 @@ router.put('/service-requests/:id', async (req, res) => {
     if (newAssignedTo && Number(newAssignedTo)!==Number(request.assigned_to) && !isRequestSupervisor(await findRequestSupervisor(newAssignedTo))) return res.status(400).json({success:false,message:'اختر مشرفاً نشطاً يملك صلاحيات عرض الطلبات وتحديثها واعتماد مراجعتها'});
     const newAdminNotes = admin_notes !== undefined ? admin_notes : request.admin_notes;
     if (newStatus === 'pricing' && request.status !== 'pricing') {
-      if (!require('../middleware/security').hasUserPermission(req.user,'client_app:requests_review')) return res.status(403).json({success:false,message:'اعتماد مراجعة المتطلبات والكميات يتطلب صلاحية مشرف الخدمة'});
+      if (!isReviewer(req.user,{assigned_to:newAssignedTo})) return res.status(403).json({success:false,message:'اعتماد المراجعة متاح للمشرف المسند إليه الطلب'});
       if (!newAssignedTo) return res.status(400).json({success:false,message:'عيّن المشرف المسؤول أولاً'});
       if (!String(newAdminNotes || '').trim()) return res.status(400).json({success:false,message:'سجّل نتيجة مراجعة المتطلبات والكميات في ملاحظات الإدارة الهندسية قبل التسعير'});
     }
-    const newQuote = quoted_amount !== undefined ? (quoted_amount ? parseFloat(quoted_amount) : null) : request.quoted_amount;
-    if (newQuote !== null && (!Number.isFinite(newQuote) || newQuote < 0)) return res.status(400).json({success:false,message:'المبلغ غير صالح'});
-
-    const saved = await db.run(`
-      UPDATE service_requests
-      SET status = ?, assigned_to = ?, admin_notes = ?, quoted_amount = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ? AND status = ?
-    `, [newStatus, newAssignedTo, newAdminNotes, newQuote, id, request.status]);
-    if (!saved.changes) return res.status(409).json({success:false,message:'تغيرت حالة الطلب، أعد فتحه'});
-    await db.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'staff',req.user.id,'request_updated',`الحالة: ${newStatus}؛ المسؤول: ${newAssignedTo || 'غير معين'}؛ ملاحظات المراجعة: ${newAdminNotes || 'لا يوجد'}`]);
+    await db.transaction(async tx=>{
+      const saved=await tx.run(`UPDATE service_requests SET status=?,assigned_to=?,admin_notes=?,updated_at=CURRENT_TIMESTAMP
+        WHERE id=? AND status=? AND COALESCE(assigned_to,0)=?`,[newStatus,newAssignedTo,newAdminNotes,id,request.status,request.assigned_to||0]);
+      if(!saved.changes)throw workflow.error(409,'تغيرت حالة الطلب أو المشرف، أعد فتحه');
+      await workflow.event(tx,id,'staff',req.user.id,'request_updated',`الحالة: ${newStatus}؛ المسؤول: ${newAssignedTo || 'غير معين'}؛ ملاحظات المراجعة: ${newAdminNotes || 'لا يوجد'}`);
+      if(newStatus!==request.status) {
+        const labels={new:'عاد الطلب إلى قائمة الطلبات الجديدة',under_review:'الطلب قيد المراجعة',pricing:'بدأ إعداد عرض السعر',rejected:'تم تحديث قرار الطلب'};
+        await workflow.notifyClient(tx,request,labels[newStatus],`تحديث على الطلب ${request.request_no}`);
+      }
+      if(newAssignedTo!==request.assigned_to)
+        await workflow.notifyStaff(tx,id,[newAssignedTo],'request_assigned',`أُسند إليك الطلب ${request.request_no}`);
+    });
+    workflow.broadcast();
 
     await logAudit(req, {
       action: 'SERVICE_REQUEST_UPDATED',
@@ -1304,6 +1353,7 @@ router.put('/service-requests/:id', async (req, res) => {
       message: 'تم تحديث بيانات الطلب بنجاح'
     });
   } catch (err) {
+    if(err.statusCode)return workflowFailure(res,err);
     console.error('Update service request error:', err);
     res.status(500).json({ success: false, message: 'خطأ في تحديث بيانات الطلب' });
   }
@@ -1317,13 +1367,19 @@ router.post('/service-requests/:id/message', async (req,res) => {
   const id=Number(req.params.id), message=String(req.body.message||'').trim();
   if(!message || message.length>4000) return res.status(400).json({success:false,message:'أدخل رسالة لا تزيد عن 4000 حرف'});
   try {
-    const request=await db.get('SELECT id,client_user_id,request_no,source FROM service_requests WHERE id=?',[id]);
-    if(!request) return res.status(404).json({success:false,message:'الطلب غير موجود'});
-    const pending=request.source==='guest' && !(req.user.role==='admin' && req.body.send_direct===true);
-    await db.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'staff',req.user.id,pending?'message_pending_approval':'message_to_client',message]);
-    if(request.source!=='guest' && request.client_user_id) await require('../services/pushNotificationService').sendToClientUser(request.client_user_id,{title:'رسالة جديدة بشأن طلبك',body:`لديك رسالة جديدة بشأن الطلب ${request.request_no}`,referenceType:'service_request',referenceId:id});
+    const pending=await db.transaction(async tx=>{
+      const request=await tx.get('SELECT id,client_user_id,request_no,source,status FROM service_requests WHERE id=?',[id]);
+      if(!request)throw workflow.error(404,'الطلب غير موجود');
+      const clarification=request.status==='clarification';
+      if(clarification && !canAssignServiceRequests(req.user))throw workflow.error(403,'مراسلات الاستفسار يتولاها فريق خدمة العملاء');
+      const pending=request.source==='guest' && !clarification && !(req.user.role==='admin' && req.body.send_direct===true);
+      await workflow.event(tx,id,'staff',req.user.id,pending?'message_pending_approval':'message_to_client',message);
+      if(!pending)await workflow.notifyClient(tx,request,'رسالة جديدة بشأن طلبك',`لديك رسالة جديدة بشأن الطلب ${request.request_no}`);
+      return pending;
+    });
+    workflow.broadcast();
     res.json({success:true,pending_approval:pending});
-  } catch(err) {res.status(500).json({success:false,message:'تعذر إرسال الرسالة'});}
+  } catch(err) {return workflowFailure(res,err);}
 });
 
 router.post('/service-requests/:id/internal-message', async (req,res) => {
@@ -1354,25 +1410,126 @@ router.post('/service-requests/:id/message-decision', async (req,res) => {
   }); if(!result)return res.status(409).json({success:false,message:'الرد لم يعد بانتظار الاعتماد'});res.json({success:true});}catch(err){console.error('message approval',err);res.status(500).json({success:false,message:'تعذر تسجيل القرار'});}
 });
 
+router.post('/service-requests/:id/clarification', async (req,res) => {
+  const id=Number(req.params.id), action=req.body.action, note=String(req.body.note||'').trim();
+  if (!['open','resolve'].includes(action) || !note || note.length>4000) return res.status(400).json({success:false,message:'أدخل سبب الاستفسار أو خلاصة التوضيح'});
+  try {
+    const requestNo=await db.transaction(async tx=>{
+      const request=await tx.get('SELECT * FROM service_requests WHERE id=?',[id]);
+      if(!request)throw workflow.error(404,'الطلب غير موجود');
+      const support=canAssignServiceRequests(req.user);
+      if(action==='open'){
+        if(!support && !isReviewer(req.user,request))throw workflow.error(403,'الإجراء متاح للمشرف المسند أو خدمة العملاء');
+        if(!reviewStates.includes(request.status))throw workflow.error(409,'لا يمكن فتح استفسار في الحالة الحالية');
+        const recipients=await workflow.support(tx);
+        if(!recipients.length)throw workflow.error(409,'لا يوجد حساب خدمة عملاء متاح');
+        await tx.run("UPDATE service_requests SET status='clarification',updated_at=CURRENT_TIMESTAMP WHERE id=?",[id]);
+        await workflow.event(tx,id,'staff',req.user.id,'clarification_opened',note);
+        await workflow.notifyStaff(tx,id,recipients,'clarification_opened',`يحتاج الطلب ${request.request_no} إلى توضيح`);
+      } else {
+        if(!support)throw workflow.error(403,'إغلاق الاستفسار متاح لخدمة العملاء');
+        if(request.status!=='clarification')throw workflow.error(409,'الطلب ليس في مرحلة الاستفسار');
+        const reply=await tx.get(`SELECT id FROM service_request_events WHERE request_id=? AND event_type='message_from_client'
+          AND id>(SELECT MAX(id) FROM service_request_events WHERE request_id=? AND event_type='clarification_opened')`, [id,id]);
+        if(!reply)throw workflow.error(409,'انتظر رد العميل قبل إغلاق الاستفسار');
+        await tx.run("UPDATE service_requests SET status='under_review',updated_at=CURRENT_TIMESTAMP WHERE id=?",[id]);
+        await workflow.event(tx,id,'staff',req.user.id,'clarification_resolved',note);
+        await workflow.notifyStaff(tx,id,[request.assigned_to],'clarification_resolved',`اكتمل توضيح الطلب ${request.request_no} وعاد للمراجعة`);
+        await workflow.notifyClient(tx,request,'اكتمل توضيح الطلب',`عاد الطلب ${request.request_no} للمهندس المشرف`);
+      }
+      return request.request_no;
+    });
+    workflow.broadcast();
+    return res.json({success:true,request_no:requestNo,status:action==='open'?'clarification':'under_review',
+      message:action==='open'?'تم تحويل الطلب إلى خدمة العملاء للتوضيح':'تم إغلاق الاستفسار وإعادة الطلب للمشرف'});
+  } catch(err){return workflowFailure(res,err);}
+});
+
+router.post('/service-requests/:id/custom-rate', async (req,res) => {
+  const id=Number(req.params.id),itemId=Number(req.body.item_id),note=String(req.body.note||'').trim();
+  const approving=req.body.action==='approve';
+  if (!['propose','approve'].includes(req.body.action) || (!approving && (!note || note.length>4000)))
+    return res.status(400).json({success:false,message:'أدخل وصف البند ونتيجة التنسيق الهاتفي مع الإدارة'});
+  try {
+    const data=await db.transaction(async tx=>{
+      const request=await tx.get('SELECT * FROM service_requests WHERE id=?',[id]);
+      const item=await tx.get('SELECT * FROM service_request_items WHERE id=? AND request_id=?',[itemId,id]);
+      if(!request || !item)throw workflow.error(404,'البند غير موجود في الطلب');
+      if(approving){
+        if(req.user.role!=='admin')throw workflow.error(403,'اعتماد التعرفة متاح لمدير الإدارة فقط');
+        const proposal=await tx.get(`SELECT action FROM request_approvals WHERE request_id=? AND item_id=?
+          AND action IN ('rate_requested','rate_approved') ORDER BY id DESC LIMIT 1`,[id,itemId]);
+        if(request.status!=='awaiting_catalog' || proposal?.action!=='rate_requested')throw workflow.error(409,'لا يوجد طلب تسعير معلّق لهذا البند');
+        if (!item.custom_description && Number(req.body.service_id)!==Number(item.service_id))throw workflow.error(400,'اختر نفس نوع الخدمة الرئيسية للبند');
+        const catalogId=await workflow.saveRate(tx,{...req.body,currency:request.currency||'YER'},req.user.id);
+        await workflow.approval(tx,id,req.user.id,'rate_approved',{itemId,catalogId,note});
+        const other=await tx.get(`SELECT a.id FROM request_approvals a WHERE a.request_id=? AND a.action='rate_requested'
+          AND NOT EXISTS (SELECT 1 FROM request_approvals b WHERE b.request_id=a.request_id AND b.item_id=a.item_id AND b.action='rate_approved' AND b.id>a.id)`,[id]);
+        const status=other?'awaiting_catalog':request.resume_status||'pricing';
+        await tx.run('UPDATE service_requests SET status=?,resume_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',[status,other?request.resume_status:null,id]);
+        await workflow.event(tx,id,'manager',req.user.id,'rate_approved','اعتُمدت تعرفة جديدة في الكتالوج');
+        await workflow.notifyStaff(tx,id,[request.assigned_to],'rate_approved',`اعتُمدت تسعيرة بند في الطلب ${request.request_no}`);
+        return {catalog_id:catalogId,status,message:'اعتُمدت التعرفة وأصبحت متاحة للمشرف'};
+      }
+      if(!isReviewer(req.user,request))throw workflow.error(403,'طلب اعتماد تسعيرة متاح للمشرف المسند إليه الطلب');
+      if(![...pricingStates,'awaiting_catalog'].includes(request.status))throw workflow.error(409,'أكمل مراجعة الطلب أولاً');
+      const existing=await tx.get(`SELECT action FROM request_approvals WHERE request_id=? AND item_id=?
+        AND action IN ('rate_requested','rate_approved') ORDER BY id DESC LIMIT 1`,[id,itemId]);
+      if(existing?.action==='rate_requested')throw workflow.error(409,'سبق إرسال هذا البند لاعتماد التسعيرة');
+      const managers=await workflow.managers(tx);
+      if(!managers.length)throw workflow.error(409,'لا يوجد مدير إدارة نشط');
+      await tx.run("UPDATE service_requests SET status='awaiting_catalog',resume_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+        [request.status==='awaiting_catalog'?request.resume_status:request.status,id]);
+      await workflow.approval(tx,id,req.user.id,'rate_requested',{itemId,note});
+      await workflow.event(tx,id,'staff',req.user.id,'rate_requested',note);
+      await workflow.notifyStaff(tx,id,managers,'rate_requested',`البند في الطلب ${request.request_no} بانتظار اعتماد تسعيرة`);
+      return {status:'awaiting_catalog',message:'تم إرسال البند الجديد لاعتماد تسعيرته'};
+    });
+    workflow.broadcast();
+    return res.json({success:true,...data});
+  } catch(err){return workflowFailure(res,err);}
+});
+
+router.post('/service-requests/:id/pricing-preview', async (req,res) => {
+  try {
+    const result=await db.transaction(async tx=>{
+      const request=await tx.get('SELECT * FROM service_requests WHERE id=?',[Number(req.params.id)]);
+      if(!request)throw workflow.error(404,'الطلب غير موجود');
+      if(!isReviewer(req.user,request))throw workflow.error(403,'التسعير متاح للمشرف المسند إليه الطلب');
+      if(!pricingStates.includes(request.status))throw workflow.error(409,'أكمل مراجعة الطلب أولاً');
+      return workflow.priceRequest(tx,request,req.body.lines);
+    });
+    return res.json({success:true,...result});
+  } catch(err){return workflowFailure(res,err);}
+});
+
 router.post('/service-requests/:id/quote', async (req, res) => {
   try {
-    const id = Number(req.params.id), amount = Number(req.body.amount);
+    const id = Number(req.params.id);
     const details = String(req.body.details || '').trim(), duration = String(req.body.duration || '').trim();
-    if (!details || !duration || req.body.amount === '' || !Number.isFinite(amount) || amount < 0 || details.length > 12000 || duration.length > 200)
-      return res.status(400).json({success:false,message:'أدخل تفاصيل العرض والمدة ومبلغًا صالحًا'});
+    if (!details || !duration || details.length > 12000 || duration.length > 200 || req.body.amount !== undefined)
+      return res.status(400).json({success:false,message:'أدخل تفاصيل العرض والمدة واختر التعرفات؛ يُحسب المبلغ تلقائيًا'});
     const result = await db.transaction(async tx => {
       const request = await tx.get('SELECT * FROM service_requests WHERE id = ?', [id]);
       if (!request) return {status:404,message:'الطلب غير موجود'};
-      if (!['pricing','client_changes','manager_changes'].includes(request.status) || !request.assigned_to)
+      if (!isReviewer(req.user,request))return {status:403,message:'التحويل متاح للمشرف المسند إليه الطلب'};
+      if (!pricingStates.includes(request.status))
         return {status:409,message:'عيّن المسؤول وأكمل مراجعة الطلب قبل إعداد العرض'};
+      const managers=await workflow.managers(tx);
+      if(!managers.length)return {status:409,message:'لا يوجد مدير إدارة نشط لاستلام العرض'};
+      const {amount,lines}=await workflow.priceRequest(tx,request,req.body.lines);
       const version = Number((await tx.get('SELECT MAX(version) AS version FROM service_request_quotes WHERE request_id = ?', [id])).version || 0) + 1;
-      await tx.run('INSERT INTO service_request_quotes (request_id,version,details,duration,amount,currency,state,created_by) VALUES (?,?,?,?,?,?,?,?)', [id,version,details,duration,amount,request.currency || 'YER','pending_manager',req.user.id]);
+      const quote=await tx.run('INSERT INTO service_request_quotes (request_id,version,details,duration,amount,currency,state,created_by,lines_json) VALUES (?,?,?,?,?,?,?,?,?)', [id,version,details,duration,amount,request.currency || 'YER','pending_manager',req.user.id,JSON.stringify(lines)]);
       await tx.run("UPDATE service_requests SET status='pending_manager', updated_at=CURRENT_TIMESTAMP WHERE id=?",[id]);
       await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'staff',req.user.id,'quote_submitted',`عرض رقم ${version} بانتظار موافقة المدير العام`]);
-      return {status:200,version};
+      await workflow.approval(tx,id,req.user.id,'quote_submitted',{quoteId:quote.lastInsertRowid});
+      await workflow.notifyStaff(tx,id,managers,'quote_submitted',`الطلب ${request.request_no} بانتظار موافقة مدير الإدارة`);
+      return {status:200,version,amount,request_no:request.request_no,request_status:'pending_manager',
+        message:`تم تحويل الطلب ${request.request_no} — بانتظار موافقة مدير الإدارة`};
     });
+    if(result.status===200)workflow.broadcast();
     res.status(result.status).json({success:result.status===200,...result});
-  } catch (err) { console.error('submit request quote',err); res.status(500).json({success:false,message:'تعذر حفظ العرض'}); }
+  } catch (err) { return workflowFailure(res,err); }
 });
 
 router.post('/service-requests/:id/manager-decision', async (req, res) => {
@@ -1388,12 +1545,15 @@ router.post('/service-requests/:id/manager-decision', async (req, res) => {
       if (!updated.changes) return {status:409,message:'حالة الطلب تغيرت'};
       await tx.run('UPDATE service_request_quotes SET state=?, approved_by=?, approved_at=CURRENT_TIMESTAMP WHERE id=? AND state=?',[decision === 'approve' ? 'sent' : 'returned',req.user.id,quote.id,'pending_manager']);
       await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'manager',req.user.id,decision === 'approve' ? 'quote_approved' : 'quote_returned',note]);
-      return {status:200};
+      const request=await tx.get('SELECT id,request_no,client_user_id,assigned_to FROM service_requests WHERE id=?',[id]);
+      const approved=decision==='approve';
+      const message=approved?`تم إرسال عرض السعر للعميل · ${request.request_no}`:`أُعيد الطلب ${request.request_no} للمشرف للتعديل`;
+      await workflow.approval(tx,id,req.user.id,approved?'quote_approved':'quote_returned',{quoteId:quote.id,note});
+      await workflow.notifyStaff(tx,id,[request.assigned_to],approved?'quote_approved':'quote_returned',message);
+      if(approved)await workflow.notifyClient(tx,request,'عرض سعر رسمي جاهز',`عرض السعر الخاص بالطلب ${request.request_no} جاهز لمراجعتك`);
+      return {status:200,message,request_status:approved?'quoted':'manager_changes'};
     });
-    if(result.status===200 && decision==='approve') {
-      const request=await db.get('SELECT client_user_id,request_no FROM service_requests WHERE id=?',[Number(req.params.id)]);
-      if(request?.client_user_id) await require('../services/pushNotificationService').sendToClientUser(request.client_user_id,{title:'عرض سعر جاهز للمراجعة',body:`عرض السعر الخاص بالطلب ${request.request_no} جاهز لمراجعتك`,referenceType:'service_request',referenceId:Number(req.params.id)});
-    }
+    if(result.status===200)workflow.broadcast();
     res.status(result.status).json({success:result.status===200,...result});
   } catch(err) { console.error('manager quote decision',err); res.status(500).json({success:false,message:'تعذر تسجيل القرار'}); }
 });

@@ -1935,13 +1935,17 @@ const App = {
     this.refreshGuestRequestAlerts();
   },
   async refreshGuestRequestAlerts() {
-    if (typeof Auth === 'undefined' || !Auth.currentUser || !Auth.token) { this.guestRequestAlerts=[]; this.guestAlertsAvailable=false; this.updateGuestRequestAlertBadge(); return; }
+    if (typeof Auth === 'undefined' || !Auth.currentUser || !Auth.token) { this._requestAlertStream?.close(); this._requestAlertStream=null; this.guestRequestAlerts=[]; this.guestAlertsAvailable=false; this.updateGuestRequestAlertBadge(); return; }
     const requestedUser=String(Auth.currentUser.id||'');
     try {
       const response=await fetch('/api/admin/client-users/service-requests/alerts',{cache:'no-store'});
       if (!response.ok) { this.guestRequestAlerts=[]; this.guestAlertsAvailable=false; this.guestAlertsError=response.status===403?'لا تملك صلاحية عرض ردود الزوار':'تعذر تحميل ردود الزوار'; this.updateGuestRequestAlertBadge(); if(document.getElementById('notificationsDropdown')?.classList.contains('active'))this.renderNotificationsList(); return; }
       const data=await response.json();
       if (!Auth.currentUser || String(Auth.currentUser.id||'')!==requestedUser) return;
+      if(data.success && !this._requestAlertStream && typeof EventSource!=='undefined'){
+        this._requestAlertStream=new EventSource('/api/admin/client-users/service-requests/notification-stream');
+        this._requestAlertStream.addEventListener('refresh',()=>this.refreshGuestRequestAlerts());
+      }
       this.guestAlertsAvailable=!!data.success;
       this.guestAlertsError=data.success?'':'تعذر تحميل ردود الزوار';
       this.guestRequestAlerts=data.success && Array.isArray(data.alerts)?data.alerts:[];
@@ -1970,7 +1974,8 @@ const App = {
 
     const safeText=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const requestItems=(this.guestRequestAlerts||[]).map(a=>{
-      const label=Number(a.pending_messages)>0?'رد بانتظار موافقة المدير':a.status==='pending_manager'?'عرض بانتظار موافقة المدير':a.status==='client_changes'?'الزائر طلب تعديل العرض':a.status==='manager_changes'?'المدير أعاد العرض للتعديل':'رد جديد من الزائر';
+      const labels={new:'طلب خدمة جديد',under_review:'طلب للمراجعة',pricing:'طلب قيد التسعير',clarification:'استفسار خدمة العملاء',awaiting_catalog:'تعرفة بانتظار الاعتماد',pending_manager:'عرض بانتظار موافقة مدير الإدارة',client_changes:'العميل طلب تعديل العرض',manager_changes:'المدير أعاد العرض للتعديل',quoted:'تم إرسال عرض السعر للعميل'};
+      const label=Number(a.pending_messages)>0?'رد بانتظار موافقة المدير':labels[a.status]||'تحديث في طلب خدمة';
       return `<button type="button" class="notif-item" style="width:100%;text-align:right;cursor:pointer;background:transparent;border:0;color:inherit" onclick="App.openGuestRequestAlert(${Number(a.id)})"><div class="notif-item-icon info">📋</div><div class="notif-item-content"><div class="notif-item-title">${safeText(label)}</div><div>${safeText(a.request_no)} — ${safeText(a.client_name)}</div><div class="notif-item-time">اضغط لعرض التفاصيل والرد</div></div></button>`;
     }).join('');
     listEl.innerHTML=requestItems || `<div class="notif-item" style="padding:16px">${safeText(this.guestAlertsError||'لا توجد ردود أو موافقات معلّقة')}</div>`;

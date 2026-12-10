@@ -285,6 +285,41 @@ const MIGRATIONS = [
     up(db) {
       addColumns(db, 'project_purchases', [['items_json', 'TEXT']]);
     }
+  },
+  {
+    id: '0013_service_request_pricing',
+    description: 'Approved service rates, quantity snapshots, workflow decisions and durable staff notifications',
+    up(db) {
+      addColumns(db, 'service_request_items', [['quantity', 'REAL'], ['custom_description', 'TEXT']]);
+      addColumns(db, 'service_requests', [['resume_status', 'TEXT']]);
+      addColumns(db, 'service_request_quotes', [['lines_json', 'TEXT']]);
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS services_catalog (
+          id INTEGER PRIMARY KEY, service_id INTEGER NOT NULL REFERENCES engineering_services(id),
+          title TEXT NOT NULL, unit TEXT NOT NULL, currency TEXT NOT NULL,
+          unit_price_minor INTEGER NOT NULL CHECK(unit_price_minor > 0),
+          ceiling_minor INTEGER NOT NULL CHECK(ceiling_minor >= unit_price_minor),
+          approved_by INTEGER NOT NULL REFERENCES users(id), approved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          active INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE INDEX IF NOT EXISTS idx_service_catalog_type ON services_catalog(service_id, active, currency);
+        CREATE TABLE IF NOT EXISTS request_approvals (
+          id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES service_requests(id) ON DELETE CASCADE,
+          quote_id INTEGER REFERENCES service_request_quotes(id) ON DELETE CASCADE,
+          item_id INTEGER REFERENCES service_request_items(id) ON DELETE CASCADE,
+          catalog_id INTEGER REFERENCES services_catalog(id), action TEXT NOT NULL,
+          actor_id INTEGER NOT NULL REFERENCES users(id), note TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_request_approvals_request ON request_approvals(request_id, id);
+        CREATE TABLE IF NOT EXISTS notifications (
+          id INTEGER PRIMARY KEY, request_id INTEGER NOT NULL REFERENCES service_requests(id) ON DELETE CASCADE,
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          event_type TEXT NOT NULL, message TEXT NOT NULL,
+          read_at TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_request_notifications_user ON notifications(user_id, read_at, request_id);
+      `);
+    }
   }
 ];
 

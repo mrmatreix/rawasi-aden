@@ -28,11 +28,14 @@
   <script src="js/client-api.js"></script>
   <script src="js/client-auth.js"></script>
   <script src="js/client-app.js"></script>
+  <script src="js/request-workflow-ui.js"></script>
   <script>
     // الحالة: النص، لون الشارة، ورقم المرحلة من 5 (0 = لا يُعرض شريط المراحل)
     const STATUS = {
       new:             ['تم استلام طلبك', 'info', 1],
       under_review:    ['قيد المراجعة', 'info', 1],
+      clarification:   ['بانتظار ردّك على خدمة العملاء', 'action', 1],
+      awaiting_catalog: ['بانتظار اعتماد تعرفة الخدمة', 'wait', 2],
       pricing:         ['جاري إعداد عرض السعر', 'wait', 2],
       pending_manager: ['عرض السعر قيد الاعتماد', 'wait', 2],
       manager_changes: ['جاري تعديل عرض السعر', 'wait', 2],
@@ -76,6 +79,7 @@
           </div>
           <div class="sr-quote__meta">${q.duration ? `<span><i class="fa-regular fa-clock"></i> مدة التنفيذ: ${esc(q.duration)}</span>` : ''}</div>
           ${q.details ? `<div class="sr-quote__details">${esc(q.details)}</div>` : ''}
+          ${RequestWorkflow.quoteLines(q)}
           ${decide}
         </div>`;
     }
@@ -87,7 +91,8 @@
       }).join('');
       return `
         <div class="sr-chat">
-          <div class="sr-chat__title"><i class="fa-regular fa-comments"></i> مراسلات الطلب</div>
+          <div class="sr-chat__title"><i class="fa-regular fa-comments"></i> ${r.status === 'clarification' ? 'محادثة خدمة العملاء' : 'مراسلات الطلب'}</div>
+          ${RequestWorkflow.quantityFields(r)}
           <div class="sr-chat__log" id="log-${Number(r.id)}">${msgs || '<div class="sr-chat__empty">لا توجد رسائل بعد. اكتب لنا أي استفسار حول طلبك.</div>'}</div>
           <div class="sr-chat__compose">
             <textarea id="message-${Number(r.id)}" placeholder="اكتب رسالة لفريق رواسي عدن" aria-label="رسالة جديدة"></textarea>
@@ -100,7 +105,7 @@
       const [label, tone, step] = STATUS[r.status] || [r.status, 'info', 0];
       const steps = step ? `<div class="sr-steps" title="المرحلة ${step} من 5: ${STEP_NAMES[step - 1]}" aria-label="المرحلة ${step} من 5: ${STEP_NAMES[step - 1]}">${STEP_NAMES.map((_, i) => `<span class="${i < step ? 'on' : ''}"></span>`).join('')}</div>` : '';
       return `
-        <section class="card sr-card">
+        <section class="card sr-card" id="request-${Number(r.id)}">
           <div class="sr-card__head">
             <div>
               <div class="sr-card__no">${esc(r.request_no)}</div>
@@ -109,6 +114,8 @@
             <span class="sr-status tone-${tone}">${esc(label)}</span>
           </div>
           ${steps}
+          <p>المسؤول عن المرحلة الحالية: ${esc(RequestWorkflow.stage(r.status))}</p>
+          ${RequestWorkflow.itemSummary(r.items)}
           ${renderQuote(r)}
           ${renderChat(r)}
         </section>`;
@@ -152,7 +159,7 @@
       if (!text) { el.focus(); return; }
       if (btn) btn.disabled = true;
       try {
-        await ClientAPI.post('/my-service-requests/' + id + '/message', { message: text });
+        await ClientAPI.post('/my-service-requests/' + id + '/message', { message: text, ...RequestWorkflow.quantityPayload(el.closest('.sr-chat')) });
         await loadRequests();
       } catch (e) {
         if (btn) btn.disabled = false;
@@ -162,7 +169,10 @@
 
     document.addEventListener('DOMContentLoaded', async () => {
       ClientApp.init('dashboard');
-      if (await ClientAuth.requireAuth()) await loadRequests();
+      if (await ClientAuth.requireAuth()) {
+        await loadRequests();
+        if (/^#request-\d+$/.test(location.hash)) document.getElementById(location.hash.slice(1))?.scrollIntoView();
+      }
     });
   </script>
 </body>

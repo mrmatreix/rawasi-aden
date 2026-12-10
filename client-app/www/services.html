@@ -664,6 +664,7 @@
         </button>
       </div>
 
+      <button type="button" class="btn btn-secondary" onclick="openCustomRequest()">طلب خدمة غير مدرجة</button>
       <!-- Selected Services Sticky Summary Drawer -->
       <div id="selectedSummaryBar" class="selected-summary-bar">
         <div class="selected-summary-header">
@@ -724,6 +725,13 @@
         </div>
 
         <form id="serviceRequestForm" onsubmit="handleFormSubmit(event)">
+          <div id="customRequestFields" hidden style="margin-bottom:16px">
+            <label for="customRequestDescription">وصف الخدمة غير المدرجة</label>
+            <input id="customRequestDescription" class="form-input-srv" maxlength="200">
+            <label for="customRequestQuantity">الكمية المطلوبة</label>
+            <input id="customRequestQuantity" class="form-input-srv" type="number" min="0.001" max="1000000" step="0.001">
+            <button type="button" class="btn btn-secondary" onclick="removeCustomRequest()">إزالة الخدمة غير المدرجة</button>
+          </div>
           <div class="form-grid-2">
             <div class="form-group">
               <label class="form-label" for="clientNameInput">
@@ -917,11 +925,20 @@
   <script src="js/secure-storage.js"></script>
   <script src="js/client-api.js"></script>
   <script src="js/client-auth.js"></script>
+  <script src="js/request-workflow-ui.js"></script>
 
   <script>
     // State
     let allServices = [];
     let selectedServiceIds = new Set();
+    const requestQuantities = new Map();
+    let hasCustomRequest = false;
+    function openCustomRequest() { hasCustomRequest = true; goToFormStep(); }
+    function removeCustomRequest() {
+      hasCustomRequest = false;
+      if (selectedServiceIds.size) goToFormStep();
+      else goToServicesStep();
+    }
     let currentCategoryFilter = 'all';
     let uploadedFiles = [];
     let isSubmitting = false;
@@ -1110,7 +1127,7 @@
 
     // Navigation Between Steps
     function goToFormStep() {
-      if (selectedServiceIds.size === 0) {
+      if (selectedServiceIds.size === 0 && !hasCustomRequest) {
         alert('يرجى اختيار خدمة هندسية واحدة على الأقل للمتابعة.');
         return;
       }
@@ -1120,15 +1137,20 @@
       document.getElementById('stepSuccess').classList.remove('active');
 
       // Update Form Summary
-      document.getElementById('formSelectedCount').innerText = selectedServiceIds.size;
+      document.getElementById('formSelectedCount').innerText = selectedServiceIds.size + Number(hasCustomRequest);
+      document.getElementById('customRequestFields').hidden = !hasCustomRequest;
+      document.getElementById('customRequestDescription').required = hasCustomRequest;
+      document.getElementById('customRequestQuantity').required = hasCustomRequest;
       const selectedList = allServices.filter(s => selectedServiceIds.has(s.id));
       document.getElementById('formSelectedServicesList').innerHTML = selectedList.map(s => `
         <span class="service-chip" style="font-size: 0.8rem; padding: 6px 12px;">
           <i class="${s.icon || 'fa-solid fa-check'} text-gold"></i>
           <span>${escapeHtml(s.title)}</span>
-          <button class="chip-delete-btn" onclick="removeServiceChip(${s.id}); goToFormStep();" title="إزالة">
-            <i class="fa-solid fa-xmark"></i>
-          </button>
+          <label>الكمية
+            <input class="form-input-srv" type="number" min="0.001" max="1000000" step="0.001" required
+              aria-label="كمية ${escapeHtml(s.title)}" value="${escapeHtml(requestQuantities.get(s.id))}"
+              oninput="requestQuantities.set(${s.id}, this.value)" form="serviceRequestForm">
+          </label>
         </span>
       `).join('');
 
@@ -1211,7 +1233,7 @@
       event.preventDefault();
       if (isSubmitting) return;
 
-      if (selectedServiceIds.size === 0) {
+      if (selectedServiceIds.size === 0 && !hasCustomRequest) {
         alert('يرجى اختيار خدمة واحدة على الأقل قبل إرسال الطلب.');
         goToServicesStep();
         return;
@@ -1239,7 +1261,11 @@
           location: document.getElementById('locationInput').value.trim() || null,
           description: document.getElementById('descriptionInput').value.trim() || null,
           notes: document.getElementById('notesInput').value.trim() || null,
-          service_ids: Array.from(selectedServiceIds),
+          request_items: [
+            ...Array.from(selectedServiceIds, id => ({service_id:id, quantity:requestQuantities.get(id)})),
+            ...(hasCustomRequest ? [{custom_description:document.getElementById('customRequestDescription').value.trim(),
+              quantity:document.getElementById('customRequestQuantity').value}] : [])
+          ],
           attachments: uploadedFiles
         };
 
@@ -1293,6 +1319,8 @@
 
     function resetAndNewRequest() {
       selectedServiceIds.clear();
+      requestQuantities.clear();
+      hasCustomRequest = false;
       uploadedFiles = [];
       document.getElementById('serviceRequestForm').reset();
       renderUploadedFilesList();
@@ -1378,6 +1406,8 @@
           'under_review': { text: 'قيد المراجعة الفنية ودراسة المخططات', color: '#f59e0b' },
           'pricing': { text: 'جاري إعداد عرض السعر وجداول الكميات', color: '#fbbf24' },
           'pending_manager': { text: 'بانتظار موافقة الإدارة', color: '#fbbf24' },
+          clarification: { text: 'بانتظار ردّك على خدمة العملاء', color: '#fbbf24' },
+          awaiting_catalog: { text: 'بانتظار اعتماد تعرفة الخدمة', color: '#fbbf24' },
           'manager_changes': { text: 'قيد تعديل العرض', color: '#fbbf24' },
           'client_changes': { text: 'أعيد بملاحظاتك', color: '#fbbf24' },
           'client_accepted': { text: 'تمت الموافقة على العرض', color: '#34d399' },
@@ -1393,8 +1423,8 @@
             <div style="margin-bottom: 4px;">العميل: <b>${escapeHtml(r.client_name)}</b></div>
             <div style="margin-bottom: 4px;">الحالة: <b style="color: ${st.color};">${escapeHtml(st.text)}</b></div>
             ${r.quoted_amount != null ? `<div style="margin-bottom: 4px;">مبلغ عرض السعر: <b style="color: #34d399;">${escapeHtml(r.quoted_amount)} ${escapeHtml(r.currency || 'YER')}</b></div>` : ''}
-            ${r.quote ? `<div style="white-space:pre-wrap;margin-top:10px">تفاصيل العرض: ${escapeHtml(r.quote.details)}<br>مدة التنفيذ: ${escapeHtml(r.quote.duration)}</div>${r.status === 'quoted' && r.source === 'guest' ? `<textarea id="guestQuoteNote" class="form-input-srv" placeholder="ملاحظاتك عند طلب التعديل"></textarea><button class="btn btn-primary" onclick="guestQuoteResponse(${Number(r.quote.id)},'accept')">الموافقة على العرض</button> <button class="btn btn-secondary" onclick="guestQuoteResponse(${Number(r.quote.id)},'changes')">إعادة العرض بملاحظات</button>` : ''}` : ''}
-            ${r.messages && r.source === 'guest' ? `<div><h4>مراسلات الطلب</h4>${r.messages.map(m=>`<p>${escapeHtml(m.actor_type==='guest'?'أنت':'رواسي عدن')}: ${escapeHtml(m.message)}</p>`).join('')}<textarea id="guestMessage" class="form-input-srv" maxlength="4000" aria-describedby="guestMessageFeedback" oninput="clearGuestMessageFeedback()" placeholder="رسالة إلى مشرف الخدمة"></textarea><p id="guestMessageFeedback" class="guest-message-feedback" role="status" aria-live="polite" hidden></p><button id="guestSendMessageBtn" type="button" class="btn btn-secondary" onclick="guestSendMessage()">إرسال الرسالة</button></div>` : ''}
+            ${r.quote ? `<div style="white-space:pre-wrap;margin-top:10px">تفاصيل العرض: ${escapeHtml(r.quote.details)}<br>مدة التنفيذ: ${escapeHtml(r.quote.duration)}</div>${RequestWorkflow.quoteLines(r.quote)}${r.status === 'quoted' && r.source === 'guest' ? `<textarea id="guestQuoteNote" class="form-input-srv" placeholder="ملاحظاتك عند طلب التعديل"></textarea><button class="btn btn-primary" onclick="guestQuoteResponse(${Number(r.quote.id)},'accept')">الموافقة على العرض</button> <button class="btn btn-secondary" onclick="guestQuoteResponse(${Number(r.quote.id)},'changes')">إعادة العرض بملاحظات</button>` : ''}` : ''}
+            ${r.messages && r.source === 'guest' ? `<div><h4>${r.status === 'clarification' ? 'محادثة خدمة العملاء' : 'مراسلات الطلب'}</h4>${RequestWorkflow.quantityFields(r)}${r.messages.map(m=>`<p>${escapeHtml(m.actor_type==='guest'?'أنت':'رواسي عدن')}: ${escapeHtml(m.message)}</p>`).join('')}<textarea id="guestMessage" class="form-input-srv" maxlength="4000" aria-describedby="guestMessageFeedback" oninput="clearGuestMessageFeedback()" placeholder="اكتب رسالتك"></textarea><p id="guestMessageFeedback" class="guest-message-feedback" role="status" aria-live="polite" hidden></p><button id="guestSendMessageBtn" type="button" class="btn btn-secondary" onclick="guestSendMessage()">إرسال الرسالة</button></div>` : ''}
             <div style="margin-top: 8px; color: var(--text-muted); font-size: 0.75rem;">تاريخ التقديم: ${new Date(r.created_at).toLocaleString('ar-YE')}</div>
           </div>
         `;
@@ -1430,12 +1460,12 @@
       }
       clearGuestMessageFeedback();button.disabled=true;
       try {
-        const response=await fetch('/api/client-portal/services/requests/guest-message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_no:document.getElementById('trackRequestNoInput').value.trim(),verification_code:document.getElementById('trackVerifyCodeInput').value.trim(),message})});
+        const response=await fetch('/api/client-portal/services/requests/guest-message',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({request_no:document.getElementById('trackRequestNoInput').value.trim(),verification_code:document.getElementById('trackVerifyCodeInput').value.trim(),message,...RequestWorkflow.quantityPayload(input.parentElement)})});
         const data=await response.json();
         if(!response.ok || !data.success)throw new Error(data.message||'تعذر إرسال الرسالة');
         input.value='';await executeTrackRequest();
       } catch(err) {
-        feedback.textContent='تعذر إرسال الرسالة الآن. يرجى التحقق من الاتصال والمحاولة مجددًا.';
+        feedback.textContent=err.message||'تعذر إرسال الرسالة الآن.';
         feedback.hidden=false;
       } finally {button.disabled=false;}
     }
