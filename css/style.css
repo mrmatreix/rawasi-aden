@@ -4170,65 +4170,102 @@ body.light-mode .bottom-nav-item.active span {
   color: var(--text-secondary);
 }
 
-/* شريط تبويبات المتطلبات الـ 14 الفاخر والتفاعلي */
-.project-hub-tabs-scroll-wrap {
-  background: var(--bg-surface);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg);
-  padding: 8px;
-  box-shadow: var(--shadow-sm);
-  overflow-x: auto;
-  white-space: nowrap;
+/* تبويبات مركز مستندات المشروع */
+.hub-tabs-container {
+  margin-block: var(--space-3) var(--space-4);
 }
 
-.project-hub-nav-tabs {
-  display: inline-flex;
-  gap: 6px;
-  min-width: 100%;
+.hub-tabs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--space-2);
 }
 
 .hub-tab-btn {
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  font-size: 0.84rem;
-  font-weight: 600;
-  cursor: pointer;
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
-  transition: var(--transition);
-  user-select: none;
+  gap: var(--space-2);
+  min-height: 48px;
+  min-width: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-sm);
+  font-weight: 700;
+  line-height: 1.4;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color .18s ease, border-color .18s ease, color .18s ease;
 }
 
 .hub-tab-btn:hover {
-  background: rgba(212, 175, 55, 0.08);
-  color: var(--text-gold);
-  border-color: rgba(212, 175, 55, 0.2);
+  background: var(--bg-card-hover);
 }
 
 .hub-tab-btn.active {
-  background: linear-gradient(135deg, rgba(212, 175, 55, 0.2) 0%, rgba(212, 175, 55, 0.08) 100%);
+  background: var(--color-warning-bg);
   color: var(--text-gold);
   border-color: var(--gold-primary);
-  box-shadow: 0 2px 10px rgba(212, 175, 55, 0.15);
 }
 
-.hub-tab-count {
-  background: var(--bg-sunken, rgba(0, 0, 0, 0.35));
-  padding: 1px 6px;
-  border-radius: 10px;
-  font-size: 0.7rem;
+.hub-tab-btn:focus-visible {
+  outline: 2px solid var(--text-gold);
+  outline-offset: 2px;
+}
+
+.hub-tab-order {
+  display: grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  background: var(--bg-sunken);
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
-  border: 1px solid var(--border-light);
+  font-size: var(--font-xs);
+  font-variant-numeric: tabular-nums;
 }
 
-.hub-tab-btn.active .hub-tab-count {
-  background: var(--gold-primary);
-  color: #09111e;
-  font-weight: 800;
+.hub-tab-btn.active .hub-tab-order {
+  background: var(--color-warning-bg);
+  color: var(--text-gold);
+}
+
+.hub-tab-label {
+  overflow-wrap: break-word;
+}
+
+.hub-tab-icon {
+  font-size: var(--font-md);
+  line-height: 1;
+}
+
+@media (max-width: 640px) {
+  .hub-tabs-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hub-tab-btn {
+    padding-inline: var(--space-2);
+  }
+
+  .hub-tab-order {
+    min-width: 24px;
+    min-height: 24px;
+  }
+}
+
+@media (max-width: 340px) {
+  .hub-tabs-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hub-tab-btn { transition: none; }
 }
 
 /* بطاقة ومحتوى التبويب النشط */
@@ -4534,12 +4571,6 @@ body.light-mode .bottom-nav-item.active span {
 /* ==========================================================================
    🏷️ تبويب 16: عرض السعر والتسعير المتكامل (المخازن والمواد والموردين والكميات)
    ========================================================================== */
-#hubTabBtn_integrated-quotation.active {
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.3), rgba(5, 150, 105, 0.2)) !important;
-  border-color: #10b981 !important;
-  box-shadow: 0 0 15px rgba(16, 185, 129, 0.35) !important;
-}
-
 #tableIntegratedQuotation th {
   white-space: nowrap;
   font-size: 0.82rem;

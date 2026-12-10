@@ -14,7 +14,7 @@
   <meta name="apple-mobile-web-app-title" content="رواسي عدن">
   <meta name="format-detection" content="telephone=no">
   <link rel="manifest" href="manifest.json?v=1.0.0.20261205-zz8r">
-  <link rel="stylesheet" href="css/style.css?v=1.0.0.20261205-zz8r">
+  <link rel="stylesheet" href="css/style.css?v=hub-tabs-1">
   <link rel="stylesheet" href="css/sidebar.css?v=1.0.0.20261205-zz8r">
   <link rel="icon" type="image/svg+xml" href="images/icon.svg">
   <link rel="apple-touch-icon" href="images/icon.svg">
@@ -1236,83 +1236,107 @@
           </div>
         </div>
 
-        <!-- شريط التبويبات الـ 14 الشامل -->
-        <div class="hub-tabs-container">
-          <div class="hub-tabs-scroll">
-            <button class="hub-tab-btn active" id="hubTabBtn_contract" onclick="ProjectHub.switchTab('contract')">
-              <span>📜 1. عقد المشروع</span>
+        <div class="hub-tabs-container" role="group" aria-label="أقسام مستندات المشروع">
+          <div class="hub-tabs-grid">
+            <button type="button" class="hub-tab-btn active" id="hubTabBtn_contract" aria-pressed="true" onclick="ProjectHub.switchTab('contract')">
+              <span class="hub-tab-order" aria-hidden="true">01</span>
+              <span class="hub-tab-label">عقد المشروع</span>
+              <span class="hub-tab-icon" aria-hidden="true">📜</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_drawings" onclick="ProjectHub.switchTab('drawings')">
-              <span>📐 2. المخططات</span>
-              <span class="tab-count-badge" id="cnt_drawings">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_drawings" aria-pressed="false" onclick="ProjectHub.switchTab('drawings')">
+              <span class="hub-tab-order" aria-hidden="true">02</span>
+              <span class="hub-tab-label">المخططات</span>
+              <span class="hub-tab-icon" aria-hidden="true">📐</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_boq" onclick="ProjectHub.switchTab('boq')">
-              <span>📊 3. جدول الكميات BOQ</span>
-              <span class="tab-count-badge" id="cnt_boq">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_boq" aria-pressed="false" onclick="ProjectHub.switchTab('boq')">
+              <span class="hub-tab-order" aria-hidden="true">03</span>
+              <span class="hub-tab-label">جدول الكميات BOQ</span>
+              <span class="hub-tab-icon" aria-hidden="true">📊</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_quotations" onclick="ProjectHub.switchTab('quotations')">
-              <span>💼 4. عرض السعر</span>
-              <span class="tab-count-badge" id="cnt_quotations">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_quotations" aria-pressed="false" onclick="ProjectHub.switchTab('quotations')">
+              <span class="hub-tab-order" aria-hidden="true">04</span>
+              <span class="hub-tab-label">عرض السعر</span>
+              <span class="hub-tab-icon" aria-hidden="true">💼</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_budgets" onclick="ProjectHub.switchTab('budgets')">
-              <span>🎯 5. الميزانية والتكلفة المستهدفة</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_budgets" aria-pressed="false" onclick="ProjectHub.switchTab('budgets')">
+              <span class="hub-tab-order" aria-hidden="true">05</span>
+              <span class="hub-tab-label">الميزانية والتكلفة المستهدفة</span>
+              <span class="hub-tab-icon" aria-hidden="true">🎯</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_change-orders" onclick="ProjectHub.switchTab('change-orders')">
-              <span>⚡ 6. أوامر التغيير</span>
-              <span class="tab-count-badge" id="cnt_change_orders">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_change-orders" aria-pressed="false" onclick="ProjectHub.switchTab('change-orders')">
+              <span class="hub-tab-order" aria-hidden="true">06</span>
+              <span class="hub-tab-label">أوامر التغيير</span>
+              <span class="hub-tab-icon" aria-hidden="true">⚡</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_purchases" onclick="ProjectHub.switchTab('purchases')">
-              <span>🛒 7. المشتريات والفواتير</span>
-              <span class="tab-count-badge" id="cnt_purchases">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_purchases" aria-pressed="false" onclick="ProjectHub.switchTab('purchases')">
+              <span class="hub-tab-order" aria-hidden="true">07</span>
+              <span class="hub-tab-label">المشتريات والفواتير</span>
+              <span class="hub-tab-icon" aria-hidden="true">🛒</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_labor" onclick="ProjectHub.switchTab('labor')">
-              <span>👷 8. العمالة والمصروفات</span>
-              <span class="tab-count-badge" id="cnt_labor">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_labor" aria-pressed="false" onclick="ProjectHub.switchTab('labor')">
+              <span class="hub-tab-order" aria-hidden="true">08</span>
+              <span class="hub-tab-label">العمالة والمصروفات</span>
+              <span class="hub-tab-icon" aria-hidden="true">👷</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_invoices" onclick="ProjectHub.switchTab('invoices')">
-              <span>📑 9. المستخلصات</span>
-              <span class="tab-count-badge" id="cnt_invoices">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_invoices" aria-pressed="false" onclick="ProjectHub.switchTab('invoices')">
+              <span class="hub-tab-order" aria-hidden="true">09</span>
+              <span class="hub-tab-label">المستخلصات</span>
+              <span class="hub-tab-icon" aria-hidden="true">📑</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_daily-reports" onclick="ProjectHub.switchTab('daily-reports')">
-              <span>☀️ 10. التقارير اليومية</span>
-              <span class="tab-count-badge" id="cnt_daily">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_daily-reports" aria-pressed="false" onclick="ProjectHub.switchTab('daily-reports')">
+              <span class="hub-tab-order" aria-hidden="true">10</span>
+              <span class="hub-tab-label">التقارير اليومية</span>
+              <span class="hub-tab-icon" aria-hidden="true">☀️</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_weekly-reports" onclick="ProjectHub.switchTab('weekly-reports')">
-              <span>📅 11. التقارير الأسبوعية</span>
-              <span class="tab-count-badge" id="cnt_weekly">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_weekly-reports" aria-pressed="false" onclick="ProjectHub.switchTab('weekly-reports')">
+              <span class="hub-tab-order" aria-hidden="true">11</span>
+              <span class="hub-tab-label">التقارير الأسبوعية</span>
+              <span class="hub-tab-icon" aria-hidden="true">📅</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_handovers" onclick="ProjectHub.switchTab('handovers')">
-              <span>🔍 12. محاضر الاستلام</span>
-              <span class="tab-count-badge" id="cnt_handovers">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_handovers" aria-pressed="false" onclick="ProjectHub.switchTab('handovers')">
+              <span class="hub-tab-order" aria-hidden="true">12</span>
+              <span class="hub-tab-label">محاضر الاستلام</span>
+              <span class="hub-tab-icon" aria-hidden="true">🔍</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_correspondence" onclick="ProjectHub.switchTab('correspondence')">
-              <span>✉️ 13. المراسلات مع المالك</span>
-              <span class="tab-count-badge" id="cnt_correspondence">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_correspondence" aria-pressed="false" onclick="ProjectHub.switchTab('correspondence')">
+              <span class="hub-tab-order" aria-hidden="true">13</span>
+              <span class="hub-tab-label">المراسلات مع المالك</span>
+              <span class="hub-tab-icon" aria-hidden="true">✉️</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_settlement" onclick="ProjectHub.switchTab('settlement')">
-              <span>⚖️ 14. الحساب الختامي</span>
-              <span class="tab-count-badge" id="cnt_settlement">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_settlement" aria-pressed="false" onclick="ProjectHub.switchTab('settlement')">
+              <span class="hub-tab-order" aria-hidden="true">14</span>
+              <span class="hub-tab-label">الحساب الختامي</span>
+              <span class="hub-tab-icon" aria-hidden="true">⚖️</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_project-files" onclick="ProjectHub.switchTab('project-files')" style="border: 1px solid rgba(59, 130, 246, 0.4); background: rgba(37, 99, 235, 0.1);">
-              <span>🗄️ 15. أرشفة التقارير الممسوحة</span>
-              <span class="tab-count-badge" id="cnt_project_files" style="background: #2563eb;">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_project-files" aria-pressed="false" onclick="ProjectHub.switchTab('project-files')">
+              <span class="hub-tab-order" aria-hidden="true">15</span>
+              <span class="hub-tab-label">أرشفة التقارير الممسوحة</span>
+              <span class="hub-tab-icon" aria-hidden="true">🗄️</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_integrated-quotation" onclick="ProjectHub.switchTab('integrated-quotation')" style="border: 1px solid rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.12);">
-              <span>🏷️ 16. عرض السعر والتسعير (المخازن والمواد والكميات)</span>
-              <span class="tab-count-badge" id="cnt_integrated_quotation" style="background: #059669;">32</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_integrated-quotation" aria-pressed="false" onclick="ProjectHub.switchTab('integrated-quotation')">
+              <span class="hub-tab-order" aria-hidden="true">16</span>
+              <span class="hub-tab-label">عرض السعر والتسعير (المخازن والمواد والكميات)</span>
+              <span class="hub-tab-icon" aria-hidden="true">🏷️</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_smart-completion" onclick="ProjectHub.switchTab('smart-completion')" style="border: 1px solid rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.1);">
-              <span>🎯 17. الرقابة الذكية ونسبة الإنجاز</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_smart-completion" aria-pressed="false" onclick="ProjectHub.switchTab('smart-completion')">
+              <span class="hub-tab-order" aria-hidden="true">17</span>
+              <span class="hub-tab-label">الرقابة الذكية ونسبة الإنجاز</span>
+              <span class="hub-tab-icon" aria-hidden="true">🎯</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_wbs-schedule" onclick="ProjectHub.switchTab('wbs-schedule')" style="border: 1px solid rgba(99, 102, 241, 0.4); background: rgba(99, 102, 241, 0.1);">
-              <span>⏱️ 18. الجدول الزمني WBS والمسار الحرج</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_wbs-schedule" aria-pressed="false" onclick="ProjectHub.switchTab('wbs-schedule')">
+              <span class="hub-tab-order" aria-hidden="true">18</span>
+              <span class="hub-tab-label">الجدول الزمني WBS والمسار الحرج</span>
+              <span class="hub-tab-icon" aria-hidden="true">⏱️</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_evm-control" onclick="ProjectHub.switchTab('evm-control')" style="border: 1px solid rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.1);">
-              <span>📈 19. القيمة المكتسبة EVM</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_evm-control" aria-pressed="false" onclick="ProjectHub.switchTab('evm-control')">
+              <span class="hub-tab-order" aria-hidden="true">19</span>
+              <span class="hub-tab-label">القيمة المكتسبة EVM</span>
+              <span class="hub-tab-icon" aria-hidden="true">📈</span>
             </button>
-            <button class="hub-tab-btn" id="hubTabBtn_risks-claims" onclick="ProjectHub.switchTab('risks-claims')" style="border: 1px solid rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.1);">
-              <span>🛡️ 20. المخاطر والمطالبات وNCR وRFI</span>
-              <span class="tab-count-badge" id="cnt_risks" style="background: #ef4444;">0</span>
+            <button type="button" class="hub-tab-btn" id="hubTabBtn_risks-claims" aria-pressed="false" onclick="ProjectHub.switchTab('risks-claims')">
+              <span class="hub-tab-order" aria-hidden="true">20</span>
+              <span class="hub-tab-label">المخاطر والمطالبات وNCR وRFI</span>
+              <span class="hub-tab-icon" aria-hidden="true">🛡️</span>
             </button>
           </div>
         </div>
@@ -9818,8 +9842,8 @@
   <script src="js/events.js"></script>
   <script src="js/reports.js?v=1.0.0.20261205-zz8r"></script>
   <script src="js/projects.js?v=1.0.0.20261205-zz8r"></script>
-  <script src="js/project_control_ui.js?v=1.0.0.20261205-zz8r"></script>
-  <script src="js/project_hub.js?v=20261210"></script>
+  <script src="js/project_control_ui.js?v=hub-tabs-1"></script>
+  <script src="js/project_hub.js?v=hub-tabs-1"></script>
   <script src="js/accounting.js?v=1.0.0.20261205-zz8r"></script>
   <script src="js/journal-posting.js?v=1.0.0.20261205-zz8r"></script>
   <script src="js/inventory.js?v=1.0.0.20261205-zz8r"></script>

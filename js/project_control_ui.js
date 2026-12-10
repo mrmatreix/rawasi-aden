@@ -1232,10 +1232,6 @@ const ProjectControlUI = {
       this.cache.risks = d;
       const s = d.summary || {};
 
-      // تحديث عداد التبويب الرئيسي إن وجد
-      const badgeEl = document.getElementById('cnt_risks');
-      if (badgeEl) badgeEl.innerText = (d.risks?.length || 0) + (d.claims?.length || 0);
-
       container.innerHTML = `
         <div class="panel-card" style="margin-bottom: 20px;">
           <!-- شريط الرأس -->

@@ -173,7 +173,6 @@ const ProjectHub = {
       if (json.success && json.data) {
         this.data = json.data;
         this.renderHeaderAndKPIs();
-        this.updateTabCounters();
         this.switchTab(this.activeTab);
         // تأكيد وإنشاء مجلد المشروع الفعلي على القرص فور فتح المشروع وجلب مساره
         await this.syncProjectFolder();
@@ -223,54 +222,16 @@ const ProjectHub = {
     if (kpiProgress) kpiProgress.innerHTML = `${project.progress_percentage || 0}%`;
   },
 
-  updateTabCounters() {
-    if (!this.data) return;
-    const { drawings, boq, quotations, changeOrders, purchases, labor, invoices, dailyReports, weeklyReports, handovers, correspondence, settlement } = this.data;
-
-    this.setCountBadge('cnt_drawings', drawings?.length || 0);
-    this.setCountBadge('cnt_boq', boq?.length || 0);
-    this.setCountBadge('cnt_quotations', quotations?.length || 0);
-    this.setCountBadge('cnt_change_orders', changeOrders?.length || 0);
-    this.setCountBadge('cnt_purchases', purchases?.length || 0);
-    this.setCountBadge('cnt_labor', labor?.length || 0);
-    this.setCountBadge('cnt_invoices', invoices?.length || 0);
-    this.setCountBadge('cnt_daily', dailyReports?.length || 0);
-    this.setCountBadge('cnt_weekly', weeklyReports?.length || 0);
-    this.setCountBadge('cnt_handovers', handovers?.length || 0);
-    this.setCountBadge('cnt_correspondence', correspondence?.length || 0);
-    this.setCountBadge('cnt_settlement', settlement ? '1' : '0');
-    if (this.folderInfo && this.folderInfo.filesCount !== undefined) {
-      this.setCountBadge('cnt_project_files', this.folderInfo.filesCount);
-    }
-    let quoCount = 0;
-    if (this.integratedQuotationData && this.integratedQuotationData.items) {
-      quoCount = this.integratedQuotationData.items.length;
-    } else if (quotations && quotations.length > 0 && quotations[0].items_json) {
-      try {
-        const parsed = JSON.parse(quotations[0].items_json);
-        quoCount = Array.isArray(parsed) ? parsed.length : (boq?.length || 1);
-      } catch (e) {
-        quoCount = boq?.length || 1;
-      }
-    } else {
-      quoCount = boq?.length || 1;
-    }
-    this.setCountBadge('cnt_integrated_quotation', quoCount);
-  },
-
-  setCountBadge(elementId, count) {
-    const el = document.getElementById(elementId);
-    if (el) el.innerText = count;
-  },
-
   switchTab(tabId) {
     this.activeTab = tabId;
     if (typeof Sidebar !== 'undefined' && App.activeView === 'projectHub') Sidebar.sync('projectHub', tabId);
 
     // تحديث أزرار التبويبات
-    document.querySelectorAll('.hub-tab-btn').forEach(btn => btn.classList.remove('active'));
-    const activeBtn = document.getElementById(`hubTabBtn_${tabId}`);
-    if (activeBtn) activeBtn.classList.add('active');
+    document.querySelectorAll('.hub-tab-btn').forEach(button => {
+      const active = button.id === `hubTabBtn_${tabId}`;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
 
     // إخفاء كافة لوحات المحتوى وإظهار اللوحة المحددة
     document.querySelectorAll('.hub-pane-view').forEach(p => p.style.display = 'none');
@@ -4061,7 +4022,6 @@ const ProjectHub = {
         const currentPathEl = document.getElementById('hubFilesCurrentPath');
         if (pathEl) pathEl.innerText = json.data.folderPath;
         if (currentPathEl) currentPathEl.innerText = json.data.folderPath;
-        this.setCountBadge('cnt_project_files', json.data.filesCount || 0);
 
         if (refreshTable && this.activeTab === 'project-files') {
           this.renderProjectFiles();
@@ -4617,7 +4577,6 @@ const ProjectHub = {
       if (json.success && json.data) {
         this.integratedQuotationData = json.data;
         this.selectedQuotationNo = json.data.quotation?.quotation_no || null;
-        this.setCountBadge('cnt_integrated_quotation', json.data.items?.length || 0);
         return this.integratedQuotationData;
       }
     } catch (e) {
