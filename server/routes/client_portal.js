@@ -1495,6 +1495,9 @@ router.get('/projects/:id/workspace', async (req, res) => {
     }
     updates.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
+    const office = contract ? Object.fromEntries((await db.query(`
+      SELECT key, value FROM settings WHERE key IN ('company_name', 'address', 'phone1', 'phone2', 'email')
+    `)).map(row => [row.key, row.value])) : null;
     const countBy = (rows, key) => (rows || []).reduce((acc, r) => { const k = r[key] || 'أخرى'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});
 
     res.json({
@@ -1506,6 +1509,7 @@ router.get('/projects/:id/workspace', async (req, res) => {
       work_items: workItems,
       finance,
       contract,
+      office,
       invoices,
       payments,
       change_orders: changeOrders,

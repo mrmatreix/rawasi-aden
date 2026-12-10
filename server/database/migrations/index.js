@@ -278,6 +278,13 @@ const MIGRATIONS = [
       addColumns(db, 'project_daily_reports', [['daily_progress_pct', 'REAL'], ['next_day_plan', 'TEXT']]);
       addColumns(db, 'project_weekly_reports', [['delayed_works', 'TEXT']]);
     }
+  },
+  {
+    id: '0012_project_purchase_items',
+    description: 'Invoice lines for project purchases',
+    up(db) {
+      addColumns(db, 'project_purchases', [['items_json', 'TEXT']]);
+    }
   }
 ];
 

@@ -20,10 +20,39 @@ const ProjectHub = {
   },
 
   calcPurchaseTotal() {
-    const qty = Number(document.getElementById('projPurQty')?.value || 1);
-    const price = Number(document.getElementById('projPurPrice')?.value || 0);
-    const totalEl = document.getElementById('projPurTotal');
-    if (totalEl) totalEl.value = qty * price;
+    const items = this.purchaseItems();
+    const cents = items.reduce((sum, item) => sum + Math.round(Number(item.quantity) * Number(item.unit_price) * 100), 0);
+    const paid = document.getElementById('projPurPaid');
+    document.getElementById('projPurTotal').value = (cents / 100).toFixed(2);
+    paid.max = cents / 100;
+    document.getElementById('projPurStatus').value = !Number(paid.value) ? 'غير مدفوع'
+      : Number(paid.value) >= cents / 100 ? 'مدفوع بالكامل' : 'مدفوع جزئياً';
+  },
+
+  purchaseItems() {
+    return Array.from(document.querySelectorAll('#projPurItems [data-purchase-item]'), row =>
+      Object.fromEntries(Array.from(row.querySelectorAll('input'), input => [input.name, input.value])));
+  },
+
+  addPurchaseItem() {
+    const list = document.getElementById('projPurItems');
+    if (list.children.length >= 100) return App.showToast('الحد الأقصى 100 صنف', 'error');
+    list.insertAdjacentHTML('beforeend', `<fieldset data-purchase-item class="form-group">
+      <label>وصف الصنف <input name="description" class="form-control" maxlength="500" required></label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:10px;align-items:end">
+        <label>الكمية <input type="number" name="quantity" class="form-control" step="any" min="0" value="1" required></label>
+        <label>الوحدة <input name="unit" class="form-control" maxlength="80" placeholder="كيس / طن"></label>
+        <label>سعر الوحدة <input type="number" name="unit_price" class="form-control" step="any" min="0" required></label>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="ProjectHub.removePurchaseItem(this)">حذف الصنف</button>
+      </div>
+    </fieldset>`);
+    this.calcPurchaseTotal();
+  },
+
+  removePurchaseItem(button) {
+    if (document.getElementById('projPurItems').children.length < 2) return;
+    button.closest('[data-purchase-item]').remove();
+    this.calcPurchaseTotal();
   },
 
   calcLaborTotal() {
@@ -1921,12 +1950,15 @@ const ProjectHub = {
     tbody.innerHTML = purchases.map(p => {
       totalVal += Number(p.total_amount) || 0;
       totalPaid += Number(p.paid_amount) || 0;
+      const items = p.items_json ? JSON.parse(p.items_json) : [{ description: p.item_description, quantity: p.quantity, unit: p.unit }];
+      const attachments = JSON.parse(p.attachments_json || '[]');
       return `
         <tr>
-          <td><strong>${p.invoice_no || '-'}</strong></td>
-          <td>${p.date}</td>
-          <td><strong>${p.supplier_full_name || p.supplier_name || 'مورد عام'}</strong></td>
-          <td>${p.item_description} (${p.quantity} ${p.unit || ''})</td>
+          <td><strong>${this.boqEsc(p.invoice_no || '-')}</strong></td>
+          <td>${this.boqEsc(p.date)}</td>
+          <td><strong>${this.boqEsc(p.supplier_full_name || p.supplier_name || 'مورد عام')}</strong></td>
+          <td>${items.map(i => `<div>${this.boqEsc(i.description)} (${App.formatNumber(i.quantity)} ${this.boqEsc(i.unit || '')})${i.total_amount == null ? '' : ` — ${App.formatNumber(i.total_amount)}`}</div>`).join('')}
+            ${attachments.map(file => `<div><a href="/api/project-hub/${Number(this.currentProjectId)}/purchases/${Number(p.id)}/attachments/${Number(file.id)}" download>${this.boqEsc(file.name)}</a></div>`).join('')}</td>
           <td style="font-weight: 700;">${App.formatNumber(p.total_amount)} <small>${curr}</small></td>
           <td style="color: var(--accent-green); font-weight: 700;">${App.formatNumber(p.paid_amount)} <small>${curr}</small></td>
           <td><span class="drawing-badge-status ${p.payment_status === 'مدفوع' ? 'approved' : 'pending'}">${p.payment_status}</span></td>
@@ -1946,6 +1978,8 @@ const ProjectHub = {
 
   openNewPurchaseModal() {
     document.getElementById('projPurModalForm').reset();
+    document.getElementById('projPurItems').replaceChildren();
+    this.addPurchaseItem();
     document.getElementById('projPurDate').value = new Date().toISOString().split('T')[0];
 
     // ملء الموردين
@@ -1954,7 +1988,7 @@ const ProjectHub = {
       fetch('/api/suppliers').then(r => r.json()).then(res => {
         if (res.success) {
           select.innerHTML = `<option value="">اختر المورد...</option>` +
-            res.data.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+            res.data.map(s => `<option value="${Number(s.id)}">${this.boqEsc(s.supplier_name || s.name || s.company_name || '')}</option>`).join('');
         }
       });
     }
@@ -1962,35 +1996,41 @@ const ProjectHub = {
   },
 
   async submitProjectPurchaseForm(e) {
-    if (e) e.preventDefault();
-    const payload = {
-      invoice_no: document.getElementById('projPurInvoiceNo').value,
-      supplier_id: document.getElementById('projPurSupplier').value,
-      item_description: document.getElementById('projPurDesc').value,
-      quantity: document.getElementById('projPurQty').value,
-      unit: document.getElementById('projPurUnit').value,
-      unit_price: document.getElementById('projPurPrice').value,
-      total_amount: document.getElementById('projPurTotal').value,
-      paid_amount: document.getElementById('projPurPaid').value,
-      payment_status: document.getElementById('projPurStatus').value,
-      payment_method: document.getElementById('projPurMethod').value,
-      date: document.getElementById('projPurDate').value,
-      notes: document.getElementById('projPurNotes').value
-    };
+    e.preventDefault();
+    const form = e.currentTarget || document.getElementById('projPurModalForm');
+    const button = form.querySelector('[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const payload = {
+        invoice_no: document.getElementById('projPurInvoiceNo').value,
+        supplier_id: document.getElementById('projPurSupplier').value,
+        items: this.purchaseItems(),
+        attachments: await this.readIpcFiles(document.getElementById('projPurFiles'), ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'docx', 'xlsx']),
+        paid_amount: document.getElementById('projPurPaid').value,
+        payment_method: document.getElementById('projPurMethod').value,
+        date: document.getElementById('projPurDate').value,
+        notes: document.getElementById('projPurNotes').value
+      };
 
-    const res = await fetch(`/api/project-hub/${this.currentProjectId}/purchases`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const json = await res.json();
+      const res = await fetch(`/api/project-hub/${this.currentProjectId}/purchases`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
 
-    if (json.success) {
-      App.showToast('تم تسجيل فاتورة المشتريات وتحديث تكلفة المشروع', 'success');
-      App.closeModal('projectPurchaseModal');
-      await this.loadProjectData();
-    } else {
-      App.showToast(json.message || 'فشل في حفظ الفاتورة', 'error');
+      if (json.success) {
+        App.showToast('تم تسجيل فاتورة المشتريات وتحديث تكلفة المشروع', 'success');
+        App.closeModal('projectPurchaseModal');
+        await this.loadProjectData();
+      } else {
+        App.showToast(json.message || 'فشل في حفظ الفاتورة', 'error');
+      }
+    } catch (err) {
+      App.showToast(err.message || 'فشل في حفظ الفاتورة', 'error');
+    } finally {
+      button.disabled = false;
     }
   },
 

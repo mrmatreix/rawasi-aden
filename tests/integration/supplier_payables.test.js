@@ -141,13 +141,32 @@ test('Supplier Payables - Accrual on Credit, Settlement, Unwind on Delete, Expos
 
   // 1. فاتورة آجلة 100,000 (مدفوع 40,000) ← استحقاق 60,000
   r = await api('POST', `/api/project-hub/${projectId}/purchases`, {
-    item_description: 'إسمنت الذمم', invoice_no: 'PAY-2033-1', supplier_id: supplierId,
-    total_amount: 100000, paid_amount: 40000, payment_method: 'نقدي', date: '2033-01-10'
+    invoice_no: 'PAY-2033-1', supplier_id: supplierId,
+    items: [
+      { description: 'إسمنت', quantity: 10, unit: 'كيس', unit_price: 4500 },
+      { description: 'رمل', quantity: 5, unit: 'م3', unit_price: 11000 }
+    ],
+    attachments: [{ name: 'فاتورة.pdf', content_base64: Buffer.from('%PDF-1.4\n% test').toString('base64') }],
+    total_amount: 1, paid_amount: 40000, payment_method: 'نقدي', date: '2033-01-10'
   });
   assert.strictEqual(r.status, 200, 'الفاتورة الآجلة: ' + JSON.stringify(r.data));
   assert.strictEqual(r.data.data.payment_status, 'جزئي', 'الحالة مشتقة من المبالغ');
   assert.strictEqual(Number(r.data.payable.amount), 60000, 'الاستجابة تعلن المثبت');
   const purchaseId = r.data.data.id;
+  assert.equal(r.data.data.total_amount, 100000);
+  assert.deepEqual(JSON.parse(r.data.data.items_json).map(item => item.total_amount), [45000, 55000]);
+  const list = await api('GET', `/api/project-hub/${projectId}/purchases`);
+  const [attachment] = JSON.parse(list.data.data.find(item => item.id === purchaseId).attachments_json);
+  const download = await fetch(`${baseUrl}/api/project-hub/${projectId}/purchases/${purchaseId}/attachments/${attachment.id}`, { headers: adminHeaders });
+  assert.equal(download.status, 200);
+  assert.equal(await download.text(), '%PDF-1.4\n% test');
+  const invalidFile = await api('POST', `/api/project-hub/${projectId}/purchases`, {
+    invoice_no: 'PAY-2033-BAD', supplier_id: supplierId, date: '2033-01-10',
+    items: [{ description: 'إسمنت', quantity: 1, unit_price: 4500 }],
+    attachments: [{ name: 'فاتورة.pdf', content_base64: Buffer.from('not a PDF').toString('base64') }]
+  });
+  assert.equal(invalidFile.status, 400);
+  assert.equal(await db.get('SELECT id FROM project_purchases WHERE invoice_no = ?', ['PAY-2033-BAD']), null);
 
   const supp = await db.get('SELECT balance FROM suppliers WHERE id = ?', [supplierId]);
   assert.strictEqual(Number(supp.balance), 60000, 'رصيد المورد زاد بالمتبقي');

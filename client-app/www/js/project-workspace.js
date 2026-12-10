@@ -523,10 +523,8 @@
       </button>`).join('');
   }
 
-  function openContract() {
-    const c = WS.contract;
-    if (!c) return;
-    PW.openSheet(PW.sheetHead(c.title || 'عقد المشروع', c.contract_no ? `عقد رقم ${c.contract_no}` : 'العقد', 'fa-file-signature') + PW.fields([
+  function contractFields(c) {
+    return [
       { label: 'الطرف الأول (المالك)', value: c.first_party, wide: true },
       { label: 'الطرف الثاني (المقاول)', value: c.second_party, wide: true },
       { label: 'قيمة العقد', value: PW.money(c.contract_value, c.currency || 'ر.ي'), num: true },
@@ -542,7 +540,45 @@
       { label: 'الحالة', value: c.status },
       { label: 'شروط الدفع', value: c.payment_terms, wide: true },
       { label: 'نطاق العمل', value: c.scope_of_work, wide: true }
-    ]));
+    ];
+  }
+
+  function openContract() {
+    const c = WS.contract;
+    if (!c) return;
+    PW.openSheet(PW.sheetHead(c.title || 'عقد المشروع', c.contract_no ? `عقد رقم ${c.contract_no}` : 'العقد', 'fa-file-signature')
+      + PW.fields(contractFields(c)) + `<div class="pw-actions">
+        <button type="button" class="pw-btn primary" data-contract-pdf><i class="fa-solid fa-file-pdf"></i> فتح العقد PDF</button>
+      </div>`);
+  }
+
+  async function openContractPdf(button) {
+    button.disabled = true;
+    try {
+      const c = WS.contract;
+      const file = ContractPdf.create({
+        office: { company_name: c.second_party, ...WS.office }, title: c.title || 'عقد المشروع',
+        reference: [WS.project.code, c.contract_no].filter(Boolean).join(' / '), fields: contractFields(c)
+      });
+      if (window.Capacitor?.isNativePlatform?.() && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      if (window.Capacitor?.isNativePlatform?.()) link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 120000);
+    } catch (err) {
+      if (err.name !== 'AbortError') ClientApp.showToast('تعذر فتح ملف العقد', 'error');
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function openDrawing(id) {
@@ -793,8 +829,9 @@
 
   // تفويض الأحداث: كل الأزرار تعمل بعد إعادة الرسم دون ربط جديد
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo],[data-accept-handover]');
+    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo],[data-accept-handover],[data-contract-pdf]');
     if (!t) return;
+    if (t.hasAttribute('data-contract-pdf')) { openContractPdf(t); return; }
     if (t.dataset.acceptHandover) { acceptWorkItem(t.dataset.acceptHandover, t); return; }
     if (t.dataset.file) { downloadInvoiceFile(t); return; }
     if (t.dataset.photo) { openPhoto(t); return; }

@@ -750,6 +750,7 @@ CREATE TABLE IF NOT EXISTS project_change_orders (
 
 -- 7. فواتير ومشتريات المشروع المباشرة (Project Purchases & Invoices)
 CREATE TABLE IF NOT EXISTS project_purchases (
+    items_json TEXT,
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     invoice_no TEXT,

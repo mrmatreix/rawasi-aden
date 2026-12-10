@@ -9,6 +9,13 @@ const ProjectCostService = require('../services/projectCostService');
 const FinancialControlService = require('../services/financialControlService');
 const CashBoxService = require('../services/cashBoxService');
 const { checkPeriodOpen } = require('../services/periodService');
+const purchaseDocuments = require('../services/supportingDocumentService');
+const projectPurchasesSql = `
+  SELECT pp.*, s.name AS supplier_full_name, s.phone AS supplier_phone,
+    (SELECT json_group_array(json_object('id', d.id, 'name', d.file_name))
+      FROM supporting_documents d WHERE d.entity_type = 'project_purchase' AND d.entity_id = pp.id) AS attachments_json
+  FROM project_purchases pp LEFT JOIN suppliers s ON s.id = pp.supplier_id
+  WHERE pp.project_id = ? ORDER BY pp.date DESC, pp.id DESC`;
 async function catalogReference(value, previous = null) {
   if (value === undefined) return previous;
   if (value === null || value === '') return null;
@@ -58,7 +65,7 @@ router.get('/:projectId/overview', async (req, res) => {
     const quotations = await query('SELECT * FROM project_quotations WHERE project_id = ? ORDER BY id DESC', [projectId]);
     const budgets = await query('SELECT * FROM project_budgets WHERE project_id = ? ORDER BY id ASC', [projectId]);
     const changeOrders = await query('SELECT * FROM project_change_orders WHERE project_id = ? ORDER BY id DESC', [projectId]);
-    const purchases = await query('SELECT * FROM project_purchases WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
+    const purchases = await query(projectPurchasesSql, [projectId]);
     const labor = await query('SELECT * FROM project_labor_expenses WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
     const invoices = await query('SELECT * FROM project_invoices WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
     const rawDailyReports = await query('SELECT * FROM project_daily_reports WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
@@ -1137,43 +1144,71 @@ router.delete('/:projectId/change-orders/:id', async (req, res) => {
 
 router.get('/:projectId/purchases', async (req, res) => {
   try {
-    const purchases = await query(`
-      SELECT pp.*, s.name as supplier_full_name, s.phone as supplier_phone
-      FROM project_purchases pp
-      LEFT JOIN suppliers s ON pp.supplier_id = s.id
-      WHERE pp.project_id = ?
-      ORDER BY pp.date DESC, pp.id DESC
-    `, [req.params.projectId]);
+    const purchases = await query(projectPurchasesSql, [req.params.projectId]);
     res.json({ success: true, data: purchases });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
 
+router.get('/:projectId/purchases/:id/attachments/:docId', async (req, res, next) => {
+  try {
+    const doc = await get(`SELECT d.file_name, d.mime_type, d.content_base64
+      FROM supporting_documents d JOIN project_purchases p ON p.id = d.entity_id
+      WHERE d.entity_type = 'project_purchase' AND p.project_id = ? AND p.id = ? AND d.id = ?`,
+    [req.params.projectId, req.params.id, req.params.docId]);
+    if (!doc) return res.status(404).json({ success: false, message: 'مرفق الفاتورة غير موجود' });
+    res.set('Cache-Control', 'no-store');
+    res.attachment(doc.file_name).type(doc.mime_type);
+    return res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) { return next(err); }
+});
+
 router.post('/:projectId/purchases', async (req, res) => {
   try {
     const projectId = req.params.projectId;
     const {
-      invoice_no, supplier_id, supplier_name, item_description,
+      invoice_no, supplier_id, supplier_name, item_description: legacyDescription,
       quantity = 1, unit, unit_price = 0, total_amount, paid_amount = 0,
       payment_status = 'مدفوع', payment_method = 'نقدي', date, receipt_no, notes
     } = req.body;
 
     if (!['نقدي', 'تحويل بنكي'].includes(payment_method)) return res.status(400).json({ success: false, message: 'طريقة الدفع المتاحة هي نقداً أو تحويل بنكي فقط' });
 
+    let items = null;
+    if (req.body.items !== undefined) {
+      if (!Array.isArray(req.body.items) || req.body.items.length < 1 || req.body.items.length > 100) {
+        return res.status(400).json({ success: false, message: 'أدخل من صنف واحد إلى 100 صنف' });
+      }
+      items = req.body.items.map(item => {
+        const description = typeof item?.description === 'string' ? item.description.trim() : '';
+        const itemUnit = typeof item?.unit === 'string' ? item.unit.trim() : '';
+        const itemQty = Number(item?.quantity);
+        const itemPrice = Number(item?.unit_price);
+        return { description, unit: itemUnit, quantity: itemQty, unit_price: itemPrice, total_amount: Math.round(itemQty * itemPrice * 100) / 100 };
+      });
+      if (items.some(i => !i.description || i.description.length > 500 || i.unit.length > 80
+        || !Number.isFinite(i.quantity) || i.quantity <= 0 || !Number.isFinite(i.unit_price) || i.unit_price < 0
+        || !Number.isSafeInteger(Math.round(i.total_amount * 100)))) {
+        return res.status(400).json({ success: false, message: 'تحقق من وصف كل صنف وكميته وسعر وحدته' });
+      }
+    }
+    const item_description = items ? items.map(i => i.description).join('، ') : legacyDescription;
     if (!item_description) return res.status(400).json({ success: false, message: 'وصف المواد المشتراة مطلوب' });
 
     await ProjectCostService.ensureSchema();
 
-    const qty = Number(quantity) || 1;
-    const price = Number(unit_price) || 0;
-    const total = total_amount ? Number(total_amount) : (qty * price);
+    const qty = items ? (items.length === 1 ? items[0].quantity : 1) : (Number(quantity) || 1);
+    const total = items ? items.reduce((sum, item) => sum + Math.round(item.total_amount * 100), 0) / 100
+      : (total_amount ? Number(total_amount) : (qty * (Number(unit_price) || 0)));
+    const price = items ? (items.length === 1 ? items[0].unit_price : total) : (Number(unit_price) || 0);
+    const invoiceUnit = items ? (items.length === 1 ? items[0].unit : null) : unit;
     const paid = Number(paid_amount) || 0;
     const recDate = date || new Date().toISOString().split('T')[0];
     const willMirror = paid > 0;
     const remaining = total - paid;
 
-    if (!(total > 0)) return res.status(400).json({ success: false, message: 'إجمالي الفاتورة يجب أن يكون أكبر من الصفر' });
+    if (!Number.isFinite(total) || !(total > 0)) return res.status(400).json({ success: false, message: 'إجمالي الفاتورة يجب أن يكون أكبر من الصفر' });
     if (!(paid >= 0)) return res.status(400).json({ success: false, message: 'المبلغ المدفوع لا يمكن أن يكون سالباً' });
     if (paid - total > 0.005) return res.status(400).json({ success: false, message: 'المبلغ المدفوع يتجاوز إجمالي الفاتورة' });
 
@@ -1221,14 +1256,15 @@ router.post('/:projectId/purchases', async (req, res) => {
         INSERT INTO project_purchases (
           project_id, invoice_no, supplier_id, supplier_name, item_description,
           quantity, unit, unit_price, total_amount, paid_amount,
-          payment_status, payment_method, date, receipt_no, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          payment_status, payment_method, date, receipt_no, notes, items_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         projectId, invoice_no ?? null, resolvedSupplierId, resolvedSupplierName, item_description,
-        qty, unit ?? null, price, total, paid,
-        derivedStatus, payment_method, recDate, receipt_no ?? null, notes ?? null
+        qty, invoiceUnit ?? null, price, total, paid,
+        derivedStatus, payment_method, recDate, receipt_no ?? null, notes ?? null, items ? JSON.stringify(items) : null
       ]);
       const purchaseId = result.lastInsertRowid || result.insertId;
+      await purchaseDocuments.saveDocuments(tx, 'project_purchase', purchaseId, req.body.attachments);
 
       // تسجيل مصروف آلي مرتبط بالمشروع إذا كان مدفوعاً
       // (مصروف «مرآة» مربوط بالمصدر عبر source_table/source_id ليُستبعد من التكلفة منعاً للازدواج)
@@ -1287,7 +1323,7 @@ router.post('/:projectId/purchases', async (req, res) => {
       payable: remaining > 0.005 ? { supplier_id: resolvedSupplierId, amount: remaining } : null
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
   }
 });
 
@@ -1402,6 +1438,7 @@ router.delete('/:projectId/purchases/:id', async (req, res) => {
     }
     const txResult = await transaction(async (tx) => {
       await tx.run('DELETE FROM project_purchases WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+      if (doomed) await tx.run("DELETE FROM supporting_documents WHERE entity_type = 'project_purchase' AND entity_id = ?", [doomed.id]);
       // عكس المرايا ذات القيود + حذف اليتيمة بلا قيد، ثم إعادة الاحتساب
       const reversed = await ProjectCostService.reverseLinkedMirrors('project_purchases', req.params.id, {
         tx, user: { id: actorId, name: actorName }, reason: 'حذف فاتورة المشتريات الأصل من المشروع'

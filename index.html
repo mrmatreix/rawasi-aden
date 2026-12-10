@@ -8471,41 +8471,27 @@
         </div>
 
         <div class="form-group">
-          <label>بيان ووصف المواد المشتراة <span style="color: var(--accent-red);">*</span></label>
-          <input type="text" id="projPurDesc" class="form-control" required placeholder="شراء 500 كيس أسمنت بورتلاندي / حديد تسليح 12 ملم">
+          <label>أصناف الفاتورة</label>
+          <div id="projPurItems" oninput="ProjectHub.calcPurchaseTotal()"></div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="ProjectHub.addPurchaseItem()">+ إضافة صنف</button>
         </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
-          <div class="form-group">
-            <label>الكمية</label>
-            <input type="number" id="projPurQty" class="form-control" step="0.01" value="1" oninput="ProjectHub.calcPurchaseTotal()">
-          </div>
-          <div class="form-group">
-            <label>الوحدة</label>
-            <input type="text" id="projPurUnit" class="form-control" placeholder="كيس / طن / متر / نقلة">
-          </div>
-          <div class="form-group">
-            <label>سعر الوحدة</label>
-            <input type="number" id="projPurPrice" class="form-control" placeholder="4500" oninput="ProjectHub.calcPurchaseTotal()">
-          </div>
+        <div class="form-group">
+          <label for="projPurFiles">مرفقات الفاتورة</label>
+          <input type="file" id="projPurFiles" class="form-control" accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx" multiple>
         </div>
 
         <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
           <div class="form-group">
             <label>إجمالي الفاتورة <span style="color: var(--accent-red);">*</span></label>
-            <input type="number" id="projPurTotal" class="form-control" required placeholder="45000">
+            <input type="number" id="projPurTotal" class="form-control" step="0.01" readonly>
           </div>
           <div class="form-group">
             <label>المبلغ المسدد نقداً / بنكياً</label>
-            <input type="number" id="projPurPaid" class="form-control" value="0">
+            <input type="number" id="projPurPaid" class="form-control" step="0.01" min="0" value="0" oninput="ProjectHub.calcPurchaseTotal()">
           </div>
           <div class="form-group">
             <label>حالة الدفع</label>
-            <select id="projPurStatus" class="form-control">
-              <option value="مدفوع">مدفوع بالكامل</option>
-              <option value="أجل / متبقي">أجل / ذمة على المشروع</option>
-              <option value="دفعة جزئية">دفعة جزئية</option>
-            </select>
+            <input type="text" id="projPurStatus" class="form-control" readonly>
           </div>
         </div>
 
@@ -9833,7 +9819,7 @@
   <script src="js/reports.js?v=1.0.0.20261205-zz8r"></script>
   <script src="js/projects.js?v=1.0.0.20261205-zz8r"></script>
   <script src="js/project_control_ui.js?v=1.0.0.20261205-zz8r"></script>
-  <script src="js/project_hub.js?v=1.0.0.20261205-zz8r"></script>
+  <script src="js/project_hub.js?v=20261210"></script>
   <script src="js/accounting.js?v=1.0.0.20261205-zz8r"></script>
   <script src="js/journal-posting.js?v=1.0.0.20261205-zz8r"></script>
   <script src="js/inventory.js?v=1.0.0.20261205-zz8r"></script>
