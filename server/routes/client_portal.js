@@ -1495,7 +1495,7 @@ router.get('/projects/:id/workspace', async (req, res) => {
     }
     updates.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
-    const office = contract ? Object.fromEntries((await db.query(`
+    const office = (contract || invoices?.length) ? Object.fromEntries((await db.query(`
       SELECT key, value FROM settings WHERE key IN ('company_name', 'address', 'phone1', 'phone2', 'email')
     `)).map(row => [row.key, row.value])) : null;
     const countBy = (rows, key) => (rows || []).reduce((acc, r) => { const k = r[key] || 'أخرى'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});
@@ -1649,6 +1649,74 @@ router.get('/drawings/:id/file', async (req, res) => {
     console.error('Client drawing file error:', err);
     res.status(500).json({ success: false, message: 'تعذر تنزيل الملف' });
   }
+});
+
+function invoiceWorkLine(value) {
+  const item = value && typeof value === 'object' ? value : {};
+  const text = key => typeof item[key] === 'string' ? item[key] : '';
+  const number = key => {
+    const n = item[key];
+    return (typeof n === 'number' || (typeof n === 'string' && n.trim())) && Number.isFinite(Number(n))
+      ? Number(n) : null;
+  };
+  const line = {
+    item_no: text('item_no'), description: text('description'), unit: text('unit'),
+    contract_qty: number('contract_qty'), previous_qty: number('previous_qty'),
+    current_qty: number('current_qty'), cumulative_qty: number('cumulative_qty'),
+    unit_rate: number('unit_rate'), current_amount: number('current_amount'),
+    cumulative_amount: number('cumulative_amount'), completion_pct: number('completion_pct')
+  };
+  const checks = [];
+  if (!line.item_no || !line.description || Object.values(line).some(v => v === null)) checks.push('بيانات ناقصة');
+  const { previous_qty: prev, current_qty: current, cumulative_qty: cumulative, unit_rate: rate,
+    current_amount: amount, cumulative_amount: cumulativeAmount } = line;
+  if ([prev, current, cumulative].every(v => v !== null) && Math.abs(prev + current - cumulative) > 0.00001) {
+    checks.push('فرق في الكمية التراكمية');
+  }
+  if ([current, rate, amount].every(v => v !== null) && Math.abs(current * rate - amount) > 0.01) {
+    checks.push('فرق في قيمة الأعمال الحالية');
+  }
+  if ([cumulative, rate, cumulativeAmount].every(v => v !== null) && Math.abs(cumulative * rate - cumulativeAmount) > 0.01) {
+    checks.push('فرق في القيمة التراكمية');
+  }
+  if (line.contract_qty > 0 && cumulative !== null && line.completion_pct !== null
+    && Math.abs(Math.min(100, Math.round(cumulative * 100 / line.contract_qty)) - line.completion_pct) > 1) {
+    checks.push('فرق في نسبة الإنجاز');
+  }
+  return { ...line, checks };
+}
+
+router.get('/invoices/:id/work-items', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const client = req.clientUser;
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ success: false, message: 'رقم المستخلص غير صالح' });
+    const bill = await db.get(`SELECT b.bill_no, b.project_id, b.gross_amount, p.currency
+      FROM bills b JOIN projects p ON p.id = b.project_id AND p.client_id = b.client_id
+      WHERE b.id = ? AND b.client_id = ? AND COALESCE(b.status, '') NOT IN ('cancelled', 'ملغي', 'ملغى')`, [id, client.client_id]);
+    if (!bill || !client.canAccessProject(bill.project_id) || !client.hasPermission(bill.project_id, 'can_view_invoices')) {
+      return res.status(404).json({ success: false, message: 'المستخلص غير موجود' });
+    }
+    const matches = await db.query(`SELECT period_from, period_to, items_json FROM project_invoices
+      WHERE project_id = ? AND invoice_no = ? AND (client_id IS NULL OR client_id = ?)
+        AND COALESCE(status, '') NOT IN ('cancelled', 'ملغي', 'ملغى') LIMIT 2`,
+    [bill.project_id, bill.bill_no, client.client_id]);
+    if (matches.length > 1) return res.status(409).json({ success: false, message: 'يوجد أكثر من مستخلص بهذا الرقم في المشروع' });
+    const source = matches[0];
+    let saved = [];
+    if (source?.items_json) {
+      try { saved = JSON.parse(source.items_json); } catch { saved = null; }
+      if (!Array.isArray(saved)) return res.status(409).json({ success: false, message: 'تعذر قراءة بنود المستخلص المحفوظة' });
+    }
+    const items = saved.map(invoiceWorkLine);
+    const total = items.length && items.every(item => item.current_amount !== null)
+      ? items.reduce((sum, item) => sum + item.current_amount, 0) : null;
+    return res.set('Cache-Control', 'no-store').json({
+      success: true, period_from: source?.period_from || null, period_to: source?.period_to || null,
+      currency: bill.currency, items, items_total: total,
+      total_matches: total === null || bill.gross_amount == null ? null : Math.abs(total - Number(bill.gross_amount)) <= 0.01
+    });
+  } catch (err) { return next(err); }
 });
 
 /**

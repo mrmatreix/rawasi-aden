@@ -253,6 +253,8 @@ body.pw-body.no-nav { padding-bottom: 24px; }
 .pw-sheet label { display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px; }
 .pw-sheet .pw-actions { display: flex; gap: 8px; }
 .pw-sheet .pw-actions button { flex: 1; }
+.pw-pdf-preview:not(:empty) { display: grid; gap: 12px; margin-block: 12px; }
+.pw-pdf-preview img { display: block; width: 100%; height: auto; background: white; border-radius: 6px; }
 
 .pw-btn { padding: 11px 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-card); color: #fff; font: inherit; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .pw-btn.primary { background: var(--gold); border-color: var(--gold); color: #0B1329; }

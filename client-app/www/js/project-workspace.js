@@ -7,6 +7,10 @@
   const projectId = new URLSearchParams(location.search).get('id');
   let WS = null;               // رد الخادم
   let lastRoute = null;
+  let invoicePdfUrl;
+  window.addEventListener('pagehide', () => {
+    if (invoicePdfUrl) URL.revokeObjectURL(invoicePdfUrl);
+  });
   const ui = {                 // حالة الشرائح داخل كل قسم
     phases: 'list', finance: 'summary', documents: 'all', docFolder: null, docQuery: '',
     reports: 'weekly', messages: 'all', msgQuery: '', wiStatus: 'all'
@@ -360,7 +364,21 @@
     if (!b) return;
     const pending = b.client_approval_status !== 'approved' && b.client_approval_status !== 'rejected';
     const canApprove = WS.permissions.can_approve_invoices && pending;
-    PW.openSheet(PW.sheetHead(b.bill_no || 'مستخلص', b.bill_type || 'مستخلص', 'fa-file-invoice-dollar') + PW.fields([
+    PW.openSheet(PW.sheetHead(b.bill_no || 'مستخلص', b.bill_type || 'مستخلص', 'fa-file-invoice-dollar') + PW.fields(invoiceFields(b))
+      + `<div class="pw-actions"><button type="button" class="pw-btn primary" data-invoice-pdf="${PW.esc(b.id)}">
+        <i class="fa-solid fa-file-pdf"></i> عرض المستخلص وبنود الأعمال PDF
+      </button></div>`
+      + invoiceFilesHtml(b) + (canApprove ? `
+      <label for="approvalNotes">ملاحظات (اختياري)</label>
+      <textarea id="approvalNotes" rows="3" placeholder="اكتب ملاحظاتك على المستخلص"></textarea>
+      <div class="pw-actions">
+        <button type="button" class="pw-btn primary" data-decide="approved" data-id="${b.id}"><i class="fa-solid fa-check"></i> اعتماد</button>
+        <button type="button" class="pw-btn danger" data-decide="rejected" data-id="${b.id}"><i class="fa-solid fa-xmark"></i> رفض</button>
+      </div>` : '') + '<div id="invoicePdfPreview" class="pw-pdf-preview" aria-live="polite"></div>');
+  }
+
+  function invoiceFields(b) {
+    return [
       { label: 'التاريخ', value: PW.date(b.date), num: true },
       { label: 'حالة الاعتماد', value: b.client_approval_status === 'approved' ? 'معتمد' : b.client_approval_status === 'rejected' ? 'مرفوض' : 'بانتظار الاعتماد' },
       { label: 'إجمالي الأعمال', value: PW.num(b.gross_amount), num: true },
@@ -373,13 +391,79 @@
       { label: 'المتبقي', value: PW.num(b.remaining_amount), num: true },
       { label: 'تاريخ اعتمادك', value: b.client_approved_at ? PW.date(b.client_approved_at) : null, num: true },
       { label: 'ملاحظاتك', value: b.client_approval_notes, wide: true }
-    ]) + invoiceFilesHtml(b) + (canApprove ? `
-      <label for="approvalNotes">ملاحظات (اختياري)</label>
-      <textarea id="approvalNotes" rows="3" placeholder="اكتب ملاحظاتك على المستخلص"></textarea>
-      <div class="pw-actions">
-        <button type="button" class="pw-btn primary" data-decide="approved" data-id="${b.id}"><i class="fa-solid fa-check"></i> اعتماد</button>
-        <button type="button" class="pw-btn danger" data-decide="rejected" data-id="${b.id}"><i class="fa-solid fa-xmark"></i> رفض</button>
-      </div>` : ''));
+    ];
+  }
+
+  async function previewInvoicePdf(id, button) {
+    const invoice = (WS.invoices || []).find(b => String(b.id) === String(id));
+    const panel = document.getElementById('invoicePdfPreview');
+    if (!invoice || !panel) return;
+    button.disabled = true;
+    panel.textContent = 'جارٍ تجهيز المستخلص…';
+    try {
+      const details = await ClientAPI.get(`/invoices/${encodeURIComponent(id)}/work-items`);
+      if (!panel.isConnected || !panel.closest('#pwSheet.is-open')) return;
+      if (details._fromOfflineCache) throw new Error('اتصل بالإنترنت للتحقق من بيانات المستخلص');
+      const problems = details.items.filter(item => item.checks.length).length;
+      const notes = [
+        !details.items.length && 'لا توجد بنود تفصيلية محفوظة لهذا المستخلص.',
+        problems && `توجد ملاحظات تحقق على ${problems} من البنود. تظهر الملاحظات بجانب البنود المعنية.`,
+        details.total_matches === false && 'مجموع قيم البنود الحالية يختلف عن إجمالي الأعمال المسجل في المستخلص.'
+      ].filter(Boolean);
+      const currency = details.currency || 'ر.ي';
+      const values = value => value == null ? '—' : PW.num(value, 2);
+      const columns = [
+        ['البند', 8], ['وصف الأعمال', 25, true], ['الوحدة', 6], ['كمية العقد', 8], ['سابقة', 7],
+        ['حالية', 7], ['تراكمية', 8], ['سعر الوحدة', 9], ['القيمة الحالية', 10], ['القيمة التراكمية', 11], ['الإنجاز', 7]
+      ].map(([label, width, description]) => ({ label, width, description }));
+      const rows = details.items.map(item => [
+        item.item_no || '—', [item.description || '—', ...item.checks].join('\n'), item.unit || '—',
+        values(item.contract_qty), values(item.previous_qty), values(item.current_qty), values(item.cumulative_qty),
+        values(item.unit_rate), values(item.current_amount), values(item.cumulative_amount),
+        item.completion_pct == null ? '—' : `${values(item.completion_pct)}%`
+      ]);
+      const { file, previews } = ContractPdf.create({
+        office: { company_name: WS.contract?.second_party, ...WS.office },
+        title: invoice.bill_type || 'شهادة مستخلص الأعمال',
+        reference: [WS.project.code, invoice.bill_no].filter(Boolean).join(' / '),
+        fields: [
+          { label: 'المشروع', value: WS.project.name },
+          { label: 'رقم العقد', value: WS.contract?.contract_no },
+          { label: 'المالك', value: WS.contract?.first_party },
+          { label: 'عملة المستخلص', value: currency },
+          { label: 'الفترة', value: (details.period_from || details.period_to)
+            ? `${PW.date(details.period_from)} — ${PW.date(details.period_to)}` : null },
+          ...invoiceFields(invoice),
+          { label: 'مجموع البنود الحالية', value: details.items_total == null ? null : PW.money(details.items_total, currency) },
+          { label: 'ملاحظات التحقق', value: notes.join('\n') }
+        ],
+        table: { heading: `كشف بنود الأعمال · ${currency}`, columns, rows },
+        fileName: `مستخلص-${String(invoice.bill_no || id).replace(/[\\/:*?"<>|]/g, '-')}.pdf`, preview: true
+      });
+      if (invoicePdfUrl) URL.revokeObjectURL(invoicePdfUrl);
+      invoicePdfUrl = URL.createObjectURL(file);
+      panel.innerHTML = `<div class="pw-actions"><a class="pw-btn" href="${invoicePdfUrl}" download="${PW.esc(file.name)}">تنزيل PDF</a>
+        <button type="button" class="pw-btn" data-close-pdf>إخفاء المعاينة</button></div>`
+        + previews.map((src, index) => `<img src="${src}" alt="صفحة ${index + 1} من المستخلص" loading="lazy">`).join('');
+      panel.querySelector('[data-close-pdf]').addEventListener('click', () => {
+        panel.replaceChildren();
+        button.focus();
+      });
+      if (window.Capacitor?.isNativePlatform?.() && navigator.canShare?.({ files: [file] })) {
+        const link = panel.querySelector('a');
+        link.addEventListener('click', event => {
+          event.preventDefault();
+          navigator.share({ files: [file] }).catch(err => {
+            if (err.name !== 'AbortError') ClientApp.showToast('تعذر مشاركة المستخلص', 'error');
+          });
+        });
+      }
+      panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } catch (err) {
+      panel.textContent = err.message || 'تعذر تجهيز المستخلص';
+    } finally {
+      button.disabled = false;
+    }
   }
 
   // ملفات المستخلص المرفقة (PDF / Excel) مع زر تنزيل
@@ -829,8 +913,9 @@
 
   // تفويض الأحداث: كل الأزرار تعمل بعد إعادة الرسم دون ربط جديد
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo],[data-accept-handover],[data-contract-pdf]');
+    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo],[data-accept-handover],[data-contract-pdf],[data-invoice-pdf]');
     if (!t) return;
+    if (t.dataset.invoicePdf) { previewInvoicePdf(t.dataset.invoicePdf, t); return; }
     if (t.hasAttribute('data-contract-pdf')) { openContractPdf(t); return; }
     if (t.dataset.acceptHandover) { acceptWorkItem(t.dataset.acceptHandover, t); return; }
     if (t.dataset.file) { downloadInvoiceFile(t); return; }

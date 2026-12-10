@@ -44,33 +44,34 @@ const ContractPdf = (() => {
     return chunks;
   }
 
-  function create({ office = {}, title, reference, fields }) {
+  function create({ office = {}, title, reference, fields, table, fileName = 'عقد المشروع.pdf', preview = false }) {
     const canvas = document.createElement('canvas');
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d', { alpha: false });
     const pages = [];
+    const previews = [];
     let y = margin;
 
     function font(size, weight) {
       ctx.font = weight + ' ' + size + 'px Arial, sans-serif';
     }
 
-    function lines(value) {
+    function lines(value, maxWidth = width - margin * 2) {
       return String(value).split(/\r?\n/).flatMap(paragraph => {
         const result = [];
         let line = '';
         for (const word of paragraph.trim().split(/\s+/)) {
-          if (ctx.measureText(line + ' ' + word).width > width - margin * 2 && line) {
+          if (ctx.measureText(line + ' ' + word).width > maxWidth && line) {
             result.push(line);
             line = word;
           } else {
             line = line ? line + ' ' + word : word;
           }
-          if (ctx.measureText(line).width > width - margin * 2) {
+          if (ctx.measureText(line).width > maxWidth) {
             let part = '';
             for (const char of line) {
-              if (ctx.measureText(part + char).width > width - margin * 2 && part) {
+              if (ctx.measureText(part + char).width > maxWidth && part) {
                 result.push(part);
                 part = '';
               }
@@ -92,7 +93,9 @@ const ContractPdf = (() => {
       font(24, 'normal');
       ctx.fillStyle = '#64748b';
       ctx.fillText('صفحة ' + (pages.length + 1), width - margin, height - 45);
-      pages.push(Uint8Array.from(atob(canvas.toDataURL('image/jpeg', 0.88).split(',')[1]), char => char.charCodeAt(0)));
+      const image = canvas.toDataURL('image/jpeg', 0.88);
+      if (preview) previews.push(image);
+      pages.push(Uint8Array.from(atob(image.split(',')[1]), char => char.charCodeAt(0)));
     }
 
     function startPage() {
@@ -115,6 +118,62 @@ const ContractPdf = (() => {
       y += 30;
     }
 
+    function drawTable({ heading, columns, rows }) {
+      const available = width - margin * 2;
+      const weights = columns.reduce((sum, column) => sum + column.width, 0);
+      const widths = columns.map(column => available * column.width / weights);
+      const rowStep = 27;
+      const bottom = height - margin;
+
+      function drawRow(cells, height, background, color) {
+        let right = width - margin;
+        cells.forEach((cell, index) => {
+          const cellWidth = widths[index];
+          ctx.fillStyle = background;
+          ctx.fillRect(right - cellWidth, y, cellWidth, height);
+          ctx.strokeStyle = '#b9c6d5';
+          ctx.strokeRect(right - cellWidth, y, cellWidth, height);
+          ctx.fillStyle = color;
+          const description = columns[index].description;
+          ctx.textAlign = description ? 'right' : 'center';
+          cell.forEach((line, i) => ctx.fillText(line, right - (description ? 8 : cellWidth / 2), y + 10 + i * rowStep, cellWidth - 12));
+          right -= cellWidth;
+        });
+        ctx.textAlign = 'right';
+        y += height;
+      }
+
+      function nextPage() {
+        finishPage();
+        startPage();
+        ctx.fillStyle = '#17263e';
+        font(34, 'bold');
+        lines(heading).forEach(line => paint(line, 45));
+        font(23, 'normal');
+        if (reference) lines(reference).forEach(line => paint(line, 34));
+        font(22, 'bold');
+        const labels = columns.map((column, i) => lines(column.label, widths[i] - 12));
+        drawRow(labels, 20 + rowStep * Math.max(...labels.map(label => label.length)), '#17263e', '#ffffff');
+      }
+
+      nextPage();
+      for (const [index, row] of rows.entries()) {
+        font(22, 'normal');
+        const cells = row.map((value, i) => columns[i].description ? lines(value, widths[i] - 15) : [value]);
+        const length = Math.max(...cells.map(cell => cell.length));
+        const rowHeight = length * rowStep + 20;
+        if (y + rowHeight > bottom && rowHeight <= 1000) nextPage();
+        for (let offset = 0; offset < length;) {
+          if (y + rowStep + 20 > bottom) nextPage();
+          font(22, 'normal');
+          const count = Math.min(length - offset, Math.floor((bottom - y - 20) / rowStep));
+          drawRow(cells.map(cell => cell.slice(offset, offset + count)), count * rowStep + 20,
+            index % 2 ? '#f1f5f9' : '#ffffff', '#17263e');
+          offset += count;
+        }
+      }
+    }
+
     startPage();
     ctx.fillStyle = '#17263e';
     font(38, 'bold');
@@ -122,8 +181,28 @@ const ContractPdf = (() => {
     font(27, 'normal');
     if (reference) lines(reference).forEach(line => paint(line, 40));
     y += 16;
-    for (const { label, value } of fields) {
+    for (const { label, value, wide } of fields) {
       if (value == null || value === '') continue;
+      if (table && !wide && !String(value).includes('\n')) {
+        const fieldWidth = width - margin * 2;
+        const labelWidth = 340;
+        font(27, 'normal');
+        const fieldLines = lines(value, fieldWidth - labelWidth - 30);
+        const fieldHeight = Math.max(51, fieldLines.length * 34 + 18);
+        if (fieldHeight <= 650) {
+          if (y + fieldHeight > height - margin) { finishPage(); startPage(); }
+          ctx.fillStyle = '#f1f5f9';
+          ctx.fillRect(margin, y, fieldWidth, fieldHeight - 3);
+          ctx.fillStyle = '#665016';
+          font(25, 'bold');
+          ctx.fillText(label, width - margin - 12, y + 10, labelWidth - 24);
+          ctx.fillStyle = '#17263e';
+          font(27, 'normal');
+          fieldLines.forEach((line, i) => ctx.fillText(line, width - margin - labelWidth, y + 10 + i * 34));
+          y += fieldHeight;
+          continue;
+        }
+      }
       if (y + 100 > height - margin) { finishPage(); startPage(); }
       font(27, 'bold');
       ctx.fillStyle = '#665016';
@@ -136,8 +215,10 @@ const ContractPdf = (() => {
       }
       y += 20;
     }
+    if (table?.rows.length) drawTable(table);
     finishPage();
-    return new File(asPdf(pages), 'عقد المشروع.pdf', { type: 'application/pdf' });
+    const file = new File(asPdf(pages), fileName, { type: 'application/pdf' });
+    return preview ? { file, previews } : file;
   }
 
   return { create };

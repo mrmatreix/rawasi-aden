@@ -40,6 +40,15 @@ let invoiceId, billId;
 test('an IPC is issued with a PDF and an Excel file attached', async () => {
   const r = await staff(`/api/project-hub/${projectId}/invoices`, 'POST', {
     invoice_no: 'IPC-ATT-01', current_gross_amount: 3885000, net_amount: 3108000, date: '2026-12-03',
+    period_from: '2026-12-01', period_to: '2026-12-03',
+    items: [
+      { item_no: 'FIN-01', description: 'لياسة الجدران', unit: 'م2', contract_qty: 100, previous_qty: 10,
+        current_qty: 20, cumulative_qty: 30, unit_rate: 20000, current_amount: 400000,
+        cumulative_amount: 600000, completion_pct: 30, internal_cost: 123 },
+      { item_no: 'FIN-02', description: 'دهان الأسقف', unit: 'م2', contract_qty: 100, previous_qty: 10,
+        current_qty: 50, cumulative_qty: 63, unit_rate: 69000, current_amount: 3485000,
+        cumulative_amount: 4347000, completion_pct: 63 }
+    ],
     attachments: [{ name: 'مستخلص-1-موقع.pdf', content_base64: pdf.toString('base64') }, { name: 'كشف-الحصر.xlsx', content_base64: xlsx.toString('base64') }]
   });
   assert.equal(r.status, 200, r.buf.toString());
@@ -82,6 +91,28 @@ test('the client sees and downloads the files of their invoice only', async () =
   const other = await db.run("INSERT INTO bills (bill_no, project_id, client_id, amount, net_amount, date) VALUES ('IPC-OTHER', ?, ?, 1, 1, '2026-12-01')", [projectId, inv.client_id || (await db.get('SELECT client_id FROM bills WHERE id = ?', [billId])).client_id]);
   const wrong = await fetch(`${base}/api/client-portal/invoices/${Number(other.lastInsertRowid)}/attachments/${inv.attachments[1].id}`, { headers: { Authorization: `Bearer ${clientToken}` } });
   assert.equal(wrong.status, 404);
+});
+
+test('client PDF data uses the issued work lines and flags discrepancies without exposing internal fields', async () => {
+  const headers = { Authorization: `Bearer ${clientToken}` };
+  const endpoint = `${base}/api/client-portal/invoices/${billId}/work-items`;
+  const r = await fetch(endpoint, { headers });
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  const detail = await r.json();
+  assert.equal(detail.period_from, '2026-12-01');
+  assert.equal(detail.items_total, 3885000);
+  assert.equal(detail.total_matches, true);
+  assert.deepEqual(detail.items.map(item => item.item_no), ['FIN-01', 'FIN-02']);
+  assert.deepEqual(detail.items[0].checks, []);
+  assert.equal(Object.hasOwn(detail.items[0], 'internal_cost'), false);
+  assert.equal(detail.items[1].checks.length, 2);
+  assert.equal((await fetch(endpoint)).status, 401);
+  const otherClient = await db.run("INSERT INTO clients (name) VALUES ('عميل خارج نطاق الاختبار')");
+  const otherProject = await db.run("INSERT INTO projects (code, name, client_id) VALUES ('PRJ-IPC-OUT', 'مشروع مستقل', ?)", [otherClient.lastInsertRowid]);
+  const otherBill = await db.run("INSERT INTO bills (bill_no, project_id, client_id, amount, net_amount, date) VALUES ('IPC-OUT-01', ?, ?, 10, 10, '2026-12-03')",
+    [otherProject.lastInsertRowid, otherClient.lastInsertRowid]);
+  assert.equal((await fetch(`${base}/api/client-portal/invoices/${otherBill.lastInsertRowid}/work-items`, { headers })).status, 404);
 });
 
 test('deleting the IPC removes its files', async () => {
