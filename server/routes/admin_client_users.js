@@ -1195,6 +1195,46 @@ router.post('/service-requests/:id/read-messages', async (req,res) => {
   }catch(err){console.error('mark messages read',err);res.status(500).json({success:false,message:'تعذر تحديث حالة القراءة'});}
 });
 
+router.get('/service-requests/work-queue', async (req,res) => {
+  try {
+    const userId = Number(req.user.id);
+    const edit = hasUserPermission(req.user,'client_app:requests_edit');
+    const reviewer = edit && hasUserPermission(req.user,'client_app:requests_review');
+    const support = canAssignServiceRequests(req.user);
+    const assign = edit && await canAssignRequests(req.user);
+    const manager = req.user.role === 'admin';
+    const scope = isScopedRequestSupervisor(req.user) ? 'AND sr.assigned_to = ?' : '';
+    const notArchived = "NOT EXISTS (SELECT 1 FROM settings a WHERE a.key = 'service_request_archive_' || sr.id)";
+    const rows = await db.query(`
+      WITH actionable AS (
+        SELECT sr.id, sr.request_no, sr.client_name, sr.updated_at,
+          CASE
+            WHEN ? AND sr.status = 'pending_manager'
+              AND EXISTS (SELECT 1 FROM service_request_quotes q WHERE q.request_id=sr.id AND q.state='pending_manager') THEN 'approve'
+            WHEN ? AND sr.status = 'awaiting_catalog' THEN 'catalog'
+            WHEN ? AND sr.status = 'new' AND sr.assigned_to IS NULL THEN 'assign'
+            WHEN ? AND sr.assigned_to = ? AND sr.status IN ('new','under_review') THEN 'review'
+            WHEN ? AND sr.assigned_to = ? AND sr.status IN ('pricing','client_changes','manager_changes') THEN 'pricing'
+            WHEN ? AND sr.status = 'clarification' AND EXISTS (
+              SELECT 1 FROM service_request_events e WHERE e.request_id=sr.id AND e.event_type='message_from_client' AND e.id>(
+                SELECT MAX(c.id) FROM service_request_events c WHERE c.request_id=sr.id AND c.event_type='clarification_opened'
+              )
+            ) THEN 'clarification'
+          END AS action
+        FROM service_requests sr WHERE ${notArchived} ${scope}
+      )
+      SELECT id, request_no, client_name, updated_at, action FROM actionable
+      WHERE action IS NOT NULL ORDER BY updated_at ASC, id ASC LIMIT 30
+    `,[Number(manager),Number(manager),Number(assign),Number(reviewer),userId,Number(reviewer),userId,Number(edit&&support),...(scope?[userId]:[])]);
+    const intake = support ? await db.get(`
+      SELECT COUNT(*) AS count FROM service_requests sr
+      WHERE sr.status='new' AND sr.assigned_to IS NULL AND ${notArchived}
+    `) : null;
+    res.set('Cache-Control','no-store');
+    res.json({success:true,actions:rows,unassigned_new:intake?.count ?? null});
+  } catch(err){workflowFailure(res,err);}
+});
+
 router.get('/service-requests/alerts', async (req,res) => {
   try {
     const admin=req.user.role==='admin';

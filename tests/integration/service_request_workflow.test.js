@@ -18,6 +18,17 @@ test('manager approval and client response apply to the correct quote and accoun
   const rate=unit_price=>api(catalogPath,internal,'POST',{service_id:service,title:'صيانة الوحدة',unit:'مكيف',unit_price,ceiling:80,currency:'YER'});
   assert.equal((await rate(81)).status,400);
   const firstRate=await rate(50); assert.equal(firstRate.status,201,JSON.stringify(firstRate.data));
+  const queuePath='/api/admin/client-users/service-requests/work-queue';
+  const intake=(await db.run("INSERT INTO service_requests(request_no,client_name,phone,status) VALUES ('QUE-TEST','Intake','123','new')")).lastInsertRowid;
+  const queue=await api(queuePath,internal);
+  assert.equal(queue.status,200);
+  assert.ok(queue.data.actions.some(x=>x.id===intake&&x.action==='assign'));
+  assert.ok(queue.data.actions.some(x=>x.id===request&&x.action==='pricing'));
+  assert.ok(queue.data.unassigned_new>=1);
+  await db.run('INSERT INTO settings(key,value) VALUES (?,?)',['service_request_archive_'+intake,'1']);
+  const archivedQueue=await api(queuePath,internal);
+  assert.equal(archivedQueue.data.unassigned_new,queue.data.unassigned_new-1);
+  assert.equal(archivedQueue.data.actions.some(x=>x.id===intake),false);
   const publicEstimator=portal+'/services/requests/estimate';
   const estimateItems=[{service_id:service,quantity:2},{custom:true}];
   const estimate=await api(publicEstimator,null,'POST',{items:estimateItems});
@@ -169,6 +180,7 @@ test('manager approval and client response apply to the correct quote and accoun
   assert.equal(profile.data.user.username,'app-supervisor');
   assert.equal(profile.data.user.two_factor_enabled,false);
   assert.equal(profile.data.user.two_factor_pin,undefined);
+  assert.deepEqual((await api(queuePath,supervisorToken)).data,{success:true,actions:[],unassigned_new:null});
   await db.run('UPDATE users SET two_factor_enabled=1 WHERE id=?',[supervisorId]);
   assert.equal((await api('/api/auth/me',supervisorToken)).data.user.two_factor_enabled,true);
   await db.run('UPDATE users SET two_factor_enabled=0 WHERE id=?',[supervisorId]);

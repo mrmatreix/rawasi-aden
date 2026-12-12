@@ -5,3 +5,8 @@ body{background:radial-gradient(circle at 90% 0,#18314b 0,#091426 42%);line-heig
 .staff-account-data div{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid var(--border);padding-block:6px}
 .staff-account-data dt{color:var(--text-muted);font-size:var(--text-detail)}
 .staff-account-data dd{margin:0;overflow-wrap:anywhere;text-align:end}
+.portal-modern.portal-staff .staff-actions{margin-top:0;background:#f6f9fc}
+.staff-action-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-block:8px;border-bottom:1px solid var(--border)}
+.staff-action-row:last-child{border-bottom:0}
+.staff-action-row strong{overflow-wrap:anywhere}
+.staff-list-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));gap:8px}
