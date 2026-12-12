@@ -23,7 +23,7 @@ app.use('/api/client-portal/auth', createRateLimiter({max:40,windowMs:60000}));
 const serviceSubmissions = createRateLimiter({max:12,windowMs:15*60*1000});
 const guestTracking = createRateLimiter({max:90,windowMs:60000});
 app.use('/api/client-portal/services/requests', (req,res,next)=>{
-  if(req.path==='/track')return guestTracking(req,res,next);
+  if(req.path==='/track' || req.path==='/estimate')return guestTracking(req,res,next);
   return req.method==='POST'?serviceSubmissions(req,res,next):next();
 });
 // حد صغير للمسارات العامة/المصادقة التي لا ترسل ملفات، حتى لا يستطيع أي شخص بلا حساب

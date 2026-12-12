@@ -179,10 +179,15 @@
       max-height: 90px;
       overflow-y: auto;
     }
+    .guest-estimate { margin-block: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-input); }
+    .guest-estimate[hidden] { display: none; }
+    .guest-estimate ul { padding-inline-start: 20px; margin: 8px 0; }
+    .guest-estimate .form-label { margin-block-start: 12px; }
+    .guest-estimate small { color: var(--text-muted); }
     .service-chip {
-      background: rgba(212, 175, 55, 0.15);
-      border: 1px solid rgba(212, 175, 55, 0.4);
-      color: #fef08a;
+      background: var(--selection-bg);
+      border: 1px solid var(--selection-border);
+      color: var(--selection-ink);
       padding: 4px 10px;
       border-radius: 999px;
       font-size: 0.76rem;
@@ -243,8 +248,8 @@
       width: 52px;
       height: 52px;
       border-radius: 16px;
-      background: rgba(15, 23, 42, 0.8);
-      border: 1px solid rgba(212, 175, 55, 0.25);
+      background: var(--bg-input);
+      border: 1px solid var(--border);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -253,9 +258,9 @@
       transition: all 0.25s ease;
     }
     .service-card.selected .service-icon-box {
-      background: var(--gold);
-      color: #0b1329;
-      box-shadow: 0 4px 14px rgba(212, 175, 55, 0.4);
+      background: var(--selection-bg);
+      border-color: var(--selection-border);
+      color: var(--selection-ink);
     }
     .service-check-indicator {
       width: 28px;
@@ -271,10 +276,9 @@
       transition: all 0.2s ease;
     }
     .service-card.selected .service-check-indicator {
-      background: var(--gold);
-      border-color: var(--gold);
-      color: #0b1329;
-      box-shadow: 0 2px 8px rgba(212, 175, 55, 0.4);
+      background: var(--selection-bg);
+      border-color: var(--selection-border);
+      color: var(--selection-ink);
     }
     .service-title {
       font-size: 1.1rem;
@@ -457,7 +461,7 @@
 
     /* Success Card */
     .success-box {
-      background: linear-gradient(145deg, #111e38 0%, #172642 100%);
+      background: var(--bg-card);
       border: 2px solid var(--gold);
       border-radius: 28px;
       padding: 36px 22px;
@@ -719,7 +723,7 @@
             تعديل أو إضافة خدمات
           </button>
         </div>
-        <div id="formSelectedServicesList" style="display: flex; flex-wrap: wrap; gap: 8px;">
+        <div id="formSelectedServicesList" class="review-services">
           <!-- Chips -->
         </div>
       </div>
@@ -732,13 +736,20 @@
         </div>
 
         <form id="serviceRequestForm" onsubmit="handleFormSubmit(event)">
-          <div id="customRequestFields" hidden style="margin-bottom:16px">
+          <div id="customRequestFields" class="custom-service-fields" hidden>
             <label for="customRequestDescription">وصف الخدمة غير المدرجة</label>
             <input id="customRequestDescription" class="form-input-srv" maxlength="200">
             <label for="customRequestQuantity">الكمية المطلوبة</label>
             <input id="customRequestQuantity" class="form-input-srv" type="number" min="0.001" max="1000000" step="0.001">
             <button type="button" class="btn btn-secondary" onclick="removeCustomRequest()">إزالة الخدمة غير المدرجة</button>
           </div>
+          <section class="guest-estimate" id="guestEstimatePanel" aria-labelledby="guestEstimateTitle">
+            <h3 id="guestEstimateTitle">التكلفة التقديرية</h3>
+            <div id="guestEstimateResult" role="status"></div>
+            <small>عرض السعر الرسمي يصدر بعد مراجعة الطلب.</small>
+            <label class="form-label" for="guestBudget">ميزانيتك المقترحة بالريال اليمني (اختياري)</label>
+            <input class="form-input-srv" id="guestBudget" type="number" inputmode="decimal" min="0" max="1000000000000" step="0.01" placeholder="مثال: 100000">
+          </section>
           <div class="form-grid-2">
             <div class="form-group">
               <label class="form-label" for="clientNameInput">
@@ -977,6 +988,7 @@
         if (window.ClientAuth) {
           const isAuth = await window.ClientAuth.isAuthenticated();
           if (isAuth) {
+            document.getElementById('guestEstimatePanel').hidden = true;
             const user = await window.ClientAuth.getUser();
             if (user) {
               const badge = document.getElementById('userModeBadge');
@@ -1166,21 +1178,66 @@
       document.getElementById('customRequestQuantity').required = hasCustomRequest;
       const selectedList = allServices.filter(s => selectedServiceIds.has(s.id));
       document.getElementById('formSelectedServicesList').innerHTML = selectedList.map(s => `
-        <span class="service-chip" style="font-size: 0.8rem; padding: 6px 12px;">
+        <div class="service-chip review-service">
           <i class="${s.icon || 'fa-solid fa-check'} text-gold"></i>
-          <span>${escapeHtml(s.title)}</span>
-          <label>الكمية
+          <span class="review-service-title">${escapeHtml(s.title)}</span>
+          <label class="review-quantity"><span>الكمية</span>
             <input class="form-input-srv" type="number" min="0.001" max="1000000" step="0.001" required
               aria-label="كمية ${escapeHtml(s.title)}" value="${escapeHtml(requestQuantities.get(s.id))}"
-              oninput="requestQuantities.set(${s.id}, this.value)" form="serviceRequestForm">
+              oninput="requestQuantities.set(${s.id}, this.value);scheduleGuestEstimate()" form="serviceRequestForm">
           </label>
-        </span>
+        </div>
       `).join('');
 
+      scheduleGuestEstimate();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
+    let pendingEstimate;
+    let estimateController;
+    function scheduleGuestEstimate() {
+      const panel = document.getElementById('guestEstimatePanel');
+      if (panel.hidden) return;
+      clearTimeout(pendingEstimate);
+      estimateController?.abort();
+      const result = document.getElementById('guestEstimateResult');
+      result.textContent = 'أدخل الكميات لحساب تقدير البنود المسعّرة.';
+      const items = Array.from(selectedServiceIds, service_id => ({service_id,quantity:requestQuantities.get(service_id)}));
+      if (hasCustomRequest) items.push({custom:true});
+      if (items.length) pendingEstimate = setTimeout(() => updateGuestEstimate(items,result),300);
+    }
+
+    async function updateGuestEstimate(items,result) {
+      const controller = new AbortController();
+      estimateController = controller;
+      try {
+        const response = await fetch('/api/client-portal/services/requests/estimate',{
+          method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items}),signal:controller.signal
+        });
+        const data = await response.json();
+        if (!response.ok || !data.success) throw new Error(data.message);
+        if (controller.signal.aborted) return;
+        const {lines,amount,pending,currency} = data.estimate;
+        const money = value => new Intl.NumberFormat('ar-YE',{style:'currency',currency}).format(value);
+        const list = document.createElement('ul');
+        for (const [index,line] of lines.entries()) {
+          const li = document.createElement('li');
+          li.textContent = line.title + ' — ' + (!line.quantity && !items[index].custom ? 'أدخل الكمية' :
+            line.total === null ? 'يُحدد السعر بعد المراجعة' : money(line.total));
+          list.append(li);
+        }
+        const subtotal = document.createElement('strong');
+        subtotal.textContent = amount === null ? 'لا يوجد مبلغ تقديري حالياً' :
+          (pending ? 'مجموع البنود المسعّرة: ' : 'الإجمالي التقديري: ') + money(amount);
+        result.replaceChildren(list,subtotal);
+      } catch (error) {
+        if (!controller.signal.aborted) result.textContent = error.message || 'تعذر حساب التقدير. يمكنك متابعة إرسال الطلب.';
+      }
+    }
+
     function goToServicesStep() {
+      clearTimeout(pendingEstimate);
+      estimateController?.abort();
       document.getElementById('stepForm').classList.remove('active');
       document.getElementById('stepServices').classList.add('active');
       document.getElementById('stepSuccess').classList.remove('active');
@@ -1284,6 +1341,7 @@
           location: document.getElementById('locationInput').value.trim() || null,
           description: document.getElementById('descriptionInput').value.trim() || null,
           notes: document.getElementById('notesInput').value.trim() || null,
+          estimated_budget: document.getElementById('guestEstimatePanel').hidden ? null : document.getElementById('guestBudget').value,
           request_items: [
             ...Array.from(selectedServiceIds, id => ({service_id:id, quantity:requestQuantities.get(id)})),
             ...(hasCustomRequest ? [{custom_description:document.getElementById('customRequestDescription').value.trim(),

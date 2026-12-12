@@ -966,8 +966,12 @@
             <span class="text-slate-200" id="srvReqLocation">—</span>
           </div>
           <div>
-            <span class="text-slate-400 block mb-0.5">الميزانية التقديرية:</span>
+            <span class="text-slate-400 block mb-0.5">الميزانية المقترحة من الزائر:</span>
             <b class="text-emerald-400 font-mono" id="srvReqBudget">—</b>
+          </div>
+          <div>
+            <span class="text-slate-400 block mb-0.5">تقدير التعرفة عند الطلب</span>
+            <b class="text-slate-200" id="srvReqInitialEstimate">—</b>
           </div>
           <div>
             <span class="text-slate-400 block mb-0.5">الموعد المتوقع للبدء:</span>
@@ -2502,7 +2506,12 @@
         document.getElementById('srvReqProjectName').innerText = r.project_name || 'غير محدد';
         document.getElementById('srvReqProjectType').innerText = r.project_type || 'أعمال هندسية';
         document.getElementById('srvReqLocation').innerText = r.location || 'غير محدد';
-        document.getElementById('srvReqBudget').innerText = r.estimated_budget ? `${Number(r.estimated_budget).toLocaleString()} ${r.currency || 'YER'}` : 'لم تحدد';
+        document.getElementById('srvReqBudget').innerText = r.estimated_budget != null ? `${Number(r.estimated_budget).toLocaleString()} ${r.currency || 'YER'}` : 'لم تحدد';
+        let initialEstimate = null;
+        try { initialEstimate = JSON.parse(r.initial_estimate_json || 'null'); } catch {}
+        document.getElementById('srvReqInitialEstimate').innerText = !initialEstimate ? '—' :
+          (initialEstimate.amount == null ? 'يُحدد بعد المراجعة' : Number(initialEstimate.amount).toLocaleString() + ' ' + initialEstimate.currency)
+          + (initialEstimate.pending ? ' · بنود تحتاج مراجعة: ' + initialEstimate.pending : '');
         document.getElementById('srvReqStartDate').innerText = r.expected_start_date || 'غير محدد';
         document.getElementById('srvReqVerifyCode').innerText = r.verification_code || '---';
 

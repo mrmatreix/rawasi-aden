@@ -337,6 +337,13 @@ const MIGRATIONS = [
           ON CONFLICT(key) DO UPDATE SET value=excluded.value;
       `);
     }
+  },
+  {
+    id: '0015_service_request_initial_estimate',
+    description: 'Store the initial catalog estimate separately from the proposed budget',
+    up(db) {
+      db.exec('ALTER TABLE service_requests ADD COLUMN initial_estimate_json TEXT');
+    }
   }
 ];
 

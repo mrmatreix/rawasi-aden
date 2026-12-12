@@ -47,6 +47,47 @@ function rates(tx, currency) {
     WHERE c.active=1 AND (? IS NULL OR c.currency=?) ORDER BY e.title,c.title`, [currency,currency]);
 }
 
+function lineTotalMinor(unitPrice, amount) {
+  return (BigInt(unitPrice) * BigInt(Math.round(amount * 1000)) + 500n) / 1000n;
+}
+
+async function estimateRequest(db, items, currency) {
+  const ids = [...new Set(items.flatMap(item => item.serviceId ? [item.serviceId] : []))];
+  const rows = ids.length ? await db.query(`
+    SELECT e.id, e.title, c.unit_price_minor, c.unit
+    FROM engineering_services e
+    LEFT JOIN services_catalog c ON c.service_id=e.id AND c.active=1 AND c.currency=?
+    WHERE e.is_active=1 AND e.id IN (${ids.map(() => '?').join(',')})`, [currency, ...ids]) : [];
+  const options = new Map();
+  for (const rate of rows) {
+    const group = options.get(rate.id) || [];
+    group.push(rate);
+    options.set(rate.id, group);
+  }
+  let totalMinor = 0n;
+  const lines = items.map(item => {
+    const available = options.get(item.serviceId);
+    if (item.serviceId && !available) throw error(400, 'الخدمة المختارة غير متاحة');
+    const rate = available?.length === 1 ? available[0] : null;
+    const title = available?.[0].title || item.custom || 'خدمة غير مدرجة';
+    if (!item.quantity || !rate?.unit_price_minor) return {title, quantity:item.quantity, total:null};
+    const amount = lineTotalMinor(rate.unit_price_minor,item.quantity);
+    totalMinor += amount;
+    if (totalMinor > BigInt(MAX_MINOR)) throw error(400, 'التقدير يتجاوز الحد المسموح');
+    return {title,quantity:item.quantity,unit:rate.unit,unit_price:rate.unit_price_minor/100,total:Number(amount)/100};
+  });
+  return {currency,lines,amount:lines.some(line=>line.total!==null)?Number(totalMinor)/100:null,
+    pending:lines.filter(line=>line.total===null).length};
+}
+
+function proposedBudget(value) {
+  const clean = String(value ?? '').trim().replace(/[٠-٩۰-۹]/g, n => '٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹'.indexOf(n) % 10).replace('٫','.');
+  if (!clean) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(clean) || Number(clean) > MAX_MINOR/100)
+    throw error(400,'أدخل ميزانية صحيحة بخانتين عشريتين على الأكثر');
+  return Number(clean);
+}
+
 async function priceRequest(tx, request, selection) {
   const items = await tx.query('SELECT id,service_id,service_title,quantity,custom_description FROM service_request_items WHERE request_id=? ORDER BY id', [request.id]);
   if (!items.length || !Array.isArray(selection) || selection.length !== items.length)
@@ -66,7 +107,7 @@ async function priceRequest(tx, request, selection) {
     const approved=approvedByItem.get(item.id);
     if(item.custom_description && (!approved || approved.service_id!==rate.service_id || approved.title!==rate.title))
       throw error(409,'يجب اعتماد تعرفة الخدمة غير المدرجة من الإدارة أولاً');
-    const exactTotal = (BigInt(rate.unit_price_minor) * BigInt(Math.round(item.quantity * 1000)) + 500n) / 1000n;
+    const exactTotal = lineTotalMinor(rate.unit_price_minor,item.quantity);
     if (exactTotal > BigInt(MAX_MINOR)) throw error(400, 'إجمالي البند يتجاوز الحد المسموح');
     return { item_id:item.id,catalog_id:rate.id,service_title:rate.service_title,title:rate.title,unit:rate.unit,
       quantity:item.quantity,unit_price:rate.unit_price_minor/100,ceiling:rate.ceiling_minor/100,total:Number(exactTotal)/100 };
@@ -129,5 +170,5 @@ async function customerMessage(tx, request, actor, actorId, message, quantities)
   }
 }
 
-module.exports={error,quantity,saveRate,rates,priceRequest,notifyStaff,notifyClient,managers,support,event,approval,customerMessage,
+module.exports={error,quantity,estimateRequest,proposedBudget,saveRate,rates,priceRequest,notifyStaff,notifyClient,managers,support,event,approval,customerMessage,
   broadcast:()=>changes.emit('changed'), subscribe(listener){changes.on('changed',listener);return ()=>changes.off('changed',listener);}};

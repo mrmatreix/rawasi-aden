@@ -478,6 +478,24 @@ router.get('/services', async (req, res) => {
  * POST /api/client-portal/services/requests
  * تقديم طلب خدمات جديد (سواء كان زائر أو عميل مسجل)
  */
+router.post('/services/requests/estimate', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  try {
+    const {items,currency='YER'} = req.body || {};
+    if (!/^[A-Z]{3}$/.test(currency) || !Array.isArray(items) || !items.length || items.length > 50)
+      throw requestWorkflow.error(400,'اختر خدمة وعملة صالحتين لحساب التقدير');
+    const selections = items.map(item => {
+      if (item?.service_id == null && item?.custom === true) return {custom:'خدمة غير مدرجة',quantity:null};
+      const serviceId = Number(item?.service_id);
+      if (!Number.isSafeInteger(serviceId) || serviceId < 1) throw requestWorkflow.error(400,'اختر خدمة صالحة');
+      return {serviceId,quantity:item.quantity === '' || item.quantity == null ? null : requestWorkflow.quantity(item.quantity)};
+    });
+    res.json({success:true,estimate:await requestWorkflow.estimateRequest(db,selections,currency)});
+  } catch(err) {
+    res.status(err.statusCode||500).json({success:false,message:err.statusCode?err.message:'تعذر حساب التقدير'});
+  }
+});
+
 router.post('/services/requests', async (req, res) => {
   const writtenFiles=[];let requestCommitted=false;
   try {
@@ -618,7 +636,7 @@ router.post('/services/requests', async (req, res) => {
     const cleanLocation = location ? String(location).trim() : null;
     const cleanDesc = description ? String(description).trim() : null;
     const cleanNotes = notes ? String(notes).trim() : null;
-    const budgetNum = estimated_budget ? parseFloat(estimated_budget) : null;
+    const budgetNum = requestWorkflow.proposedBudget(estimated_budget);
 
     const supervisorSetting=await db.get("SELECT value FROM settings WHERE `key`='service_request_supervisor_id'");
     let supervisorId=Number(supervisorSetting?.value)||null;
@@ -629,13 +647,14 @@ router.post('/services/requests', async (req, res) => {
     }
 
     const requestId = await db.transaction(async tx=>{
+    const initialEstimate = source === 'guest' && submittedItems ? await requestWorkflow.estimateRequest(tx,items,cleanCurrency) : null;
     const insertResult = await tx.run(`
       INSERT INTO service_requests (
         request_no, client_user_id, source, client_name, phone, email,
         project_name, project_type, location, description,
-        estimated_budget, currency, expected_start_date, notes,
+        estimated_budget, currency, expected_start_date, notes, initial_estimate_json,
         attachments, status, verification_code, assigned_to, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     `, [
       requestNo,
       clientUserId,
@@ -651,6 +670,7 @@ router.post('/services/requests', async (req, res) => {
       cleanCurrency,
       expected_start_date || null,
       cleanNotes,
+      initialEstimate ? JSON.stringify(initialEstimate) : null,
       JSON.stringify(savedAttachments),
       verificationCode,
       supervisorId
@@ -707,8 +727,8 @@ router.post('/services/requests', async (req, res) => {
         client_name: cleanClientName,
         phone: cleanPhone,
         source,
-        services_count: activeServices.length,
-        services: activeServices.map(s => s.title),
+        services_count: items.length,
+        services: items.map(item => item.custom || activeServices.find(service => service.id === item.serviceId).title),
         created_at: new Date().toISOString()
       }
     });

@@ -5,7 +5,7 @@
  */
 
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
-@import url("portal-modern.css?v=3");
+@import url("portal-modern.css?v=4");
 
 :root {
   --bg-main: #0B1329;
@@ -27,6 +27,10 @@
   --action-bg: #e8ba55;
   --on-action: #231800;
   --on-brand: #fff;
+  --selection-bg: #fff0cc;
+  --selection-ink: #5c3e08;
+  --selection-border: #ddc58e;
+  --text-detail: .875rem;
   --font-ui: "Cairo", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
   --nav-height: 64px;
 }

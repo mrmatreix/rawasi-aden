@@ -18,6 +18,40 @@ test('manager approval and client response apply to the correct quote and accoun
   const rate=unit_price=>api(catalogPath,internal,'POST',{service_id:service,title:'صيانة الوحدة',unit:'مكيف',unit_price,ceiling:80,currency:'YER'});
   assert.equal((await rate(81)).status,400);
   const firstRate=await rate(50); assert.equal(firstRate.status,201,JSON.stringify(firstRate.data));
+  const publicEstimator=portal+'/services/requests/estimate';
+  const estimateItems=[{service_id:service,quantity:2},{custom:true}];
+  const estimate=await api(publicEstimator,null,'POST',{items:estimateItems});
+  assert.equal(estimate.status,200);
+  assert.deepEqual(estimate.data.estimate.lines.map(line=>line.total),[100,null]);
+  assert.equal(estimate.data.estimate.pending,1);
+  assert.equal((await api(publicEstimator,null,'POST',{items:[{service_id:service,quantity:-1}]})).status,400);
+  const unpricedEstimate=await api(publicEstimator,null,'POST',{items:[{custom:true}]});
+  assert.equal(unpricedEstimate.status,200);
+  assert.equal(unpricedEstimate.data.estimate.amount,null);
+  assert.equal(unpricedEstimate.data.estimate.pending,1);
+  const ambiguousService=(await db.run("INSERT INTO engineering_services(code,title,is_active) VALUES ('ESTIMATE-AMBIG','Multiple tariffs',1)")).lastInsertRowid;
+  for(const [title,unit_price] of [['Basic',30],['Advanced',50]]){
+    assert.equal((await api(catalogPath,internal,'POST',{service_id:ambiguousService,title,unit:'unit',unit_price,ceiling:80,currency:'YER'})).status,201);
+  }
+  const ambiguousEstimate=await api(publicEstimator,null,'POST',{items:[{service_id:ambiguousService,quantity:3}]});
+  assert.equal(ambiguousEstimate.status,200);
+  assert.equal(ambiguousEstimate.data.estimate.lines[0].total,null);
+  assert.equal(ambiguousEstimate.data.estimate.pending,1);
+  const fractionalEstimate=await api(publicEstimator,null,'POST',{items:[{service_id:service,quantity:'1.250',unit_price:1}]});
+  assert.equal(fractionalEstimate.data.estimate.amount,62.5);
+  const incompleteEstimate=await api(publicEstimator,null,'POST',{items:[{service_id:service}]});
+  assert.equal(incompleteEstimate.data.estimate.amount,null);
+  assert.equal((await api(publicEstimator,null,'POST',{items:[{service_id:999999,quantity:1}]})).status,400);
+  assert.equal((await api(portal+'/services/requests',null,'POST',{client_name:'Invalid budget',phone:'777000001',estimated_budget:'-20',request_items:[estimateItems[0]]})).status,400);
+  const estimateSubmission=await api(portal+'/services/requests',null,'POST',{
+    client_name:'Estimate test',phone:'777000001',estimated_budget:'٧٥',initial_estimate_json:'{"amount":999}',
+    request_items:[estimateItems[0],{custom_description:'Site assessment',quantity:1}]
+  });
+  assert.equal(estimateSubmission.status,200,JSON.stringify(estimateSubmission.data));
+  const estimateRow=await db.get('SELECT estimated_budget,initial_estimate_json,quoted_amount FROM service_requests WHERE id=?',[estimateSubmission.data.data.request_id]);
+  assert.equal(estimateRow.estimated_budget,75);
+  assert.equal(JSON.parse(estimateRow.initial_estimate_json).amount,100);
+  assert.equal(estimateRow.quoted_amount,null);
   const lines=[{item_id:item,catalog_id:firstRate.data.id}];
   const preview=await api(adminPath+'/pricing-preview',internal,'POST',{lines});
   assert.equal(preview.data.amount,100,JSON.stringify(preview.data));
