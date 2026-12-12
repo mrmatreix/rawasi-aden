@@ -264,7 +264,7 @@
           <span class="pw-phase__num">${i + 1}</span>
           <span>
             <span class="pw-phase__name">${PW.esc(p.name)} ${icon}</span>
-            <span class="pw-phase__meta" style="display:block">مخطط: ${PW.pct(p.planned_pct)} · فعلي: ${PW.pct(p.actual_pct)}${late ? ' · <span style="color:#F87171">متأخرة</span>' : ''}</span>
+            <span class="pw-phase__meta" style="display:block">مخطط: ${PW.pct(p.planned_pct)} · فعلي: ${PW.pct(p.actual_pct)}${late ? ' · <span style="color: var(--danger)">متأخرة</span>' : ''}</span>
             <span class="pw-bar ${done ? 'green' : ''}" style="display:block"><span style="width:${PW.clamp(p.actual_pct)}%"></span></span>
           </span>
           <span class="pw-phase__pct">${PW.pct(p.actual_pct)}</span>
@@ -316,7 +316,7 @@
       <div class="pw-card">
         <h3><i class="fa-solid fa-chart-pie"></i> ملخص مالي للمشروع</h3>
         <div class="pw-money-hero"><div><div class="label">قيمة التعاقد</div><div class="value">${PW.num(f.contract_value)}</div></div><i class="fa-solid fa-coins"></i></div>
-        ${f.change_orders_total ? `<p class="pw-muted" style="margin-top:4px">بعد أوامر التغيير: <b style="color:#fff;direction:ltr;display:inline-block">${PW.num(f.revised_contract_value)}</b></p>` : ''}
+        ${f.change_orders_total ? `<p class="pw-muted" style="margin-top:4px">بعد أوامر التغيير: <b style="color: var(--text-main);direction:ltr;display:inline-block">${PW.num(f.revised_contract_value)}</b></p>` : ''}
         <div class="pw-money-grid">
           <div class="is-due"><small>المستحق</small><b>${PW.num(f.due)}</b></div>
           <div class="is-paid"><small>المدفوع</small><b>${PW.num(f.paid)}</b></div>
@@ -471,7 +471,7 @@
     const files = b.attachments || [];
     if (!files.length) return '';
     const icon = f => /pdf/.test(f.mime_type) ? 'fa-file-pdf' : /sheet/.test(f.mime_type) ? 'fa-file-excel' : 'fa-file-image';
-    return `<h3 style="color:#fff;font-size:.92rem;margin:4px 0 8px"><i class="fa-solid fa-paperclip" style="color:var(--gold)"></i> ملفات المستخلص</h3>
+    return `<h3 style="color: var(--text-main);font-size:.92rem;margin:4px 0 8px"><i class="fa-solid fa-paperclip" style="color:var(--gold)"></i> ملفات المستخلص</h3>
       ${files.map(f => `<button type="button" class="pw-row" data-file="${f.id}" data-bill="${b.id}" data-name="${PW.esc(f.file_name)}">
         <span class="pw-row__icon ${/pdf/.test(f.mime_type) ? 'is-red' : ''}"><i class="fa-solid ${icon(f)}"></i></span>
         <span class="pw-row__body"><span class="pw-row__title">${PW.esc(f.file_name)}</span><span class="pw-row__sub">${PW.num(Number(f.size_bytes) / 1024)} KB</span></span>
@@ -599,7 +599,7 @@
         <span class="pw-row__end">${PW.esc(h.status || '')}</span></button>`).join('');
     const cat = key.replace(/^drawings:/, '');
     const list = (d.drawings || []).filter(x => (x.category || 'أخرى') === cat);
-    return back + `<h3 style="color:#fff;margin-bottom:10px">المخططات - ${PW.esc(cat)}</h3>` + list.map(x => `
+    return back + `<h3 style="color: var(--text-main);margin-bottom:10px">المخططات - ${PW.esc(cat)}</h3>` + list.map(x => `
       <button type="button" class="pw-row" data-open="drawing" data-id="${x.id}">
         <span class="pw-row__icon"><i class="fa-solid fa-compass-drafting"></i></span>
         <span class="pw-row__body"><span class="pw-row__title">${PW.esc(x.title)}</span><span class="pw-row__sub">${PW.esc(x.drawing_no)} · ${PW.esc(x.revision || '')} · ${PW.date(x.approval_date)}</span></span>
@@ -730,13 +730,13 @@
       return `<div class="pw-card"><h3><i class="fa-solid fa-chart-column"></i> ملخص آخر تقرير أسبوعي (الأسبوع ${PW.esc(last.week_no || '')})</h3>
         <div class="pw-mini-stats">
           <div><b style="color:var(--gold)">${PW.pct(last.actual_progress_pct)}</b><small>الإنجاز الفعلي</small></div>
-          <div><b style="color:#93C5FD">${PW.pct(last.planned_progress_pct)}</b><small>الإنجاز المخطط</small></div>
-          <div><b style="color:${v < 0 ? '#F87171' : '#34D399'}">${v > 0 ? '+' : ''}${v}%</b><small>الانحراف</small></div>
+          <div><b style="color: var(--info)">${PW.pct(last.planned_progress_pct)}</b><small>الإنجاز المخطط</small></div>
+          <div><b style="color:${v < 0 ? 'var(--danger)' : 'var(--success)'}">${v > 0 ? '+' : ''}${v}%</b><small>الانحراف</small></div>
         </div>
         ${items.length ? `<h3 style="font-size:.88rem"><i class="fa-solid fa-list-check"></i> أبرز الأعمال المنفذة</h3><ul class="pw-checklist">${items.map(t => `<li><i class="fa-solid fa-circle-check"></i>${PW.esc(t)}</li>`).join('')}</ul>` : ''}
       </div>`;
     })() : '';
-    return chips + summary + `<h3 style="color:#fff;font-size:.95rem;margin:4px 0 10px">التقارير المتاحة (${weekly.length})</h3>`
+    return chips + summary + `<h3 style="color: var(--text-main);font-size:.95rem;margin:4px 0 10px">التقارير المتاحة (${weekly.length})</h3>`
       + listOrEmpty(weekly, r => `<button type="button" class="pw-row" data-open="weekly" data-id="${r.id}">
         <span class="pw-row__icon is-red"><i class="fa-solid fa-file-lines"></i></span>
         <span class="pw-row__body"><span class="pw-row__title">التقرير الأسبوعي (${PW.esc(r.week_no || r.report_no)})</span>
@@ -758,7 +758,7 @@
       { label: 'المعدات المستخدمة', value: r.equipment_summary, wide: true },
       { label: 'المواد المستلمة', value: r.materials_received, wide: true }
     ]) + (photos.length ? `
-      <h3 style="color:#fff;font-size:.92rem;margin:4px 0 8px"><i class="fa-solid fa-camera" style="color:var(--gold)"></i> صور الموقع (${photos.length})</h3>
+      <h3 style="color: var(--text-main);font-size:.92rem;margin:4px 0 8px"><i class="fa-solid fa-camera" style="color:var(--gold)"></i> صور الموقع (${photos.length})</h3>
       <div class="pw-photos" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px">
         ${photos.map(p => `<button type="button" data-photo="${p.id}" data-report="${r.id}" style="padding:0;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--bg-card);aspect-ratio:4/3;cursor:pointer" aria-label="${PW.esc(p.file_name)}">
           <img alt="${PW.esc(p.file_name)}" style="width:100%;height:100%;object-fit:cover;display:block">
@@ -794,7 +794,7 @@
       const url = await photoUrl(btn.dataset.report, btn.dataset.photo);
       const box = document.createElement('div');
       box.style.cssText = 'position:fixed;inset:0;z-index:400;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:12px';
-      box.innerHTML = `<img src="${url}" alt="" style="max-width:100%;max-height:100%;border-radius:10px"><button type="button" aria-label="إغلاق" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;width:42px;height:42px;border-radius:12px;border:0;background:#fff;font-size:1.2rem">✕</button>`;
+      box.innerHTML = `<img src="${url}" alt="" style="max-width:100%;max-height:100%;border-radius:10px"><button type="button" aria-label="إغلاق" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 12px);left:12px;width:42px;height:42px;border-radius:12px;border:0;background:#fff;color:#142941;font-size:1.2rem">✕</button>`;
       box.addEventListener('click', () => box.remove());
       document.body.appendChild(box);
     } catch (err) { ClientApp.showToast(err.message, 'error'); }
@@ -809,9 +809,9 @@
       <div class="pw-card">
         <h3><i class="fa-solid fa-scale-balanced"></i> مقارنة المخطط بالفعلي</h3>
         <div class="pw-mini-stats">
-          <div><b style="color:#93C5FD">${PW.pct(planned)}</b><small>المخطط</small></div>
+          <div><b style="color: var(--info)">${PW.pct(planned)}</b><small>المخطط</small></div>
           <div><b style="color:var(--gold)">${PW.pct(actual)}</b><small>الفعلي</small></div>
-          <div><b style="color:${v < 0 ? '#F87171' : '#34D399'}">${v > 0 ? '+' : ''}${v}%</b><small>${v < 0 ? 'متأخر عن المخطط' : 'مطابق أو متقدم'}</small></div>
+          <div><b style="color:${v < 0 ? 'var(--danger)' : 'var(--success)'}">${v > 0 ? '+' : ''}${v}%</b><small>${v < 0 ? 'متأخر عن المخطط' : 'مطابق أو متقدم'}</small></div>
         </div>
         <div class="pw-ratio" style="margin-top:4px"><span>المخطط</span><span class="pw-bar"><span style="width:${PW.clamp(planned)}%;background:#3B82F6"></span></span></div>
         <div class="pw-ratio" style="margin-top:6px"><span>الفعلي</span><span class="pw-bar"><span style="width:${PW.clamp(actual)}%"></span></span></div>

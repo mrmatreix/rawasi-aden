@@ -65,7 +65,7 @@
     }
     .mode-badge.registered {
       background: rgba(16, 185, 129, 0.15);
-      color: #34d399;
+      color: var(--success);
       border-color: rgba(16, 185, 129, 0.35);
     }
 
@@ -93,7 +93,7 @@
     .hero-heading {
       font-size: 1.35rem;
       font-weight: 800;
-      color: #FFFFFF;
+      color: var(--text-main);
       margin-bottom: 6px;
       display: flex;
       align-items: center;
@@ -169,7 +169,7 @@
       gap: 8px;
       font-size: 0.92rem;
       font-weight: 800;
-      color: #FFFFFF;
+      color: var(--text-main);
     }
     .selected-chips-list {
       display: flex;
@@ -194,7 +194,7 @@
     .chip-delete-btn {
       background: none;
       border: none;
-      color: #f87171;
+      color: var(--danger);
       cursor: pointer;
       font-size: 0.8rem;
       display: inline-flex;
@@ -279,7 +279,7 @@
     .service-title {
       font-size: 1.1rem;
       font-weight: 800;
-      color: #FFFFFF;
+      color: var(--text-main);
       margin-bottom: 8px;
       line-height: 1.35;
     }
@@ -301,7 +301,7 @@
     .service-category-tag {
       font-size: 0.72rem;
       font-weight: 700;
-      color: #94a3b8;
+      color: var(--text-muted);
     }
     .service-select-btn {
       background: rgba(15, 23, 42, 0.85);
@@ -345,7 +345,7 @@
     .form-section-title {
       font-size: 1.15rem;
       font-weight: 800;
-      color: #FFFFFF;
+      color: var(--text-main);
       margin-bottom: 16px;
       padding-bottom: 10px;
       border-bottom: 1px solid rgba(212, 175, 55, 0.25);
@@ -364,14 +364,14 @@
     .form-label {
       font-size: 0.84rem;
       font-weight: 700;
-      color: #cbd5e1;
+      color: var(--text-muted);
       margin-bottom: 8px;
       display: flex;
       align-items: center;
       gap: 8px;
     }
     .required-star {
-      color: #ef4444;
+      color: var(--danger);
       font-size: 0.9rem;
     }
     .form-input-srv {
@@ -379,7 +379,7 @@
       height: 48px;
       background: var(--bg-input);
       border: 1px solid var(--border);
-      color: #ffffff;
+      color: var(--text-main);
       padding: 10px 14px;
       border-radius: 12px;
       font-size: 0.92rem;
@@ -400,7 +400,7 @@
     /* File Upload Box */
     .upload-dropzone {
       border: 2px dashed rgba(212, 175, 55, 0.35);
-      background: rgba(15, 23, 42, 0.6);
+      background: var(--bg-input);
       border-radius: 16px;
       padding: 24px 16px;
       text-align: center;
@@ -478,14 +478,14 @@
       align-items: center;
       justify-content: center;
       font-size: 2.4rem;
-      color: #34d399;
+      color: var(--success);
       box-shadow: 0 10px 25px rgba(16, 185, 129, 0.3);
     }
     .request-number-pill {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      background: rgba(15, 23, 42, 0.9);
+      background: var(--bg-input);
       border: 1.5px solid var(--gold);
       padding: 10px 22px;
       border-radius: 14px;
@@ -530,7 +530,7 @@
     #trackModal { box-sizing:border-box; overflow:hidden; padding:12px; align-items:center; }
     #trackModal .track-modal-panel { box-sizing:border-box; width:100%; max-width:480px; max-height:100%; min-height:0; margin:auto; overflow-y:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch; scroll-padding-bottom:18px; }
     #trackModal .track-modal-panel textarea { scroll-margin-bottom:18px; }
-    .guest-message-feedback { margin: 8px 0 2px; padding: 10px 12px; border: 1px solid rgba(251,191,36,.45); border-radius: 10px; color: #ffe2a3; background: rgba(146,95,18,.18); font-size: .8rem; line-height: 1.6; }
+    .guest-message-feedback { margin: 8px 0 2px; padding: 10px 12px; border: 1px solid rgba(251,191,36,.45); border-radius: 10px; color: var(--warning); background: var(--bg-input); font-size: .8rem; line-height: 1.6; }
     .guest-message-feedback[hidden] { display: none; }
     #guestMessage[aria-invalid="true"] { border-color: #f2b84a; }
     .services-actions { display: flex; gap: 8px; flex-shrink: 0; }
@@ -586,7 +586,7 @@
           <img src="images/logo_clean.png" onerror="this.onerror=null; this.src='images/logo.png';" alt="رواسي عدن">
         </div>
         <div>
-          <h2 style="font-size: 1.15rem; font-weight: 900; color: #FFFFFF; line-height: 1.2;">شركة رواسي عدن</h2>
+          <h2 style="font-size: 1.15rem; font-weight: 900; color: var(--text-main); line-height: 1.2;">شركة رواسي عدن</h2>
           <span id="userModeBadge" class="mode-badge">
             <i class="fa-solid fa-user-astronaut"></i> وضع الزائر
           </span>
@@ -715,7 +715,7 @@
             <i class="fa-solid fa-list-check"></i>
             <span>ملخص الخدمات المختارة للطلب (<span id="formSelectedCount">0</span>)</span>
           </h3>
-          <button onclick="goToServicesStep()" style="background: none; border: none; color: #60a5fa; font-size: 0.8rem; font-weight: 700; cursor: pointer; text-decoration: underline;">
+          <button onclick="goToServicesStep()" style="background: none; border: none; color: var(--info); font-size: 0.8rem; font-weight: 700; cursor: pointer; text-decoration: underline;">
             تعديل أو إضافة خدمات
           </button>
         </div>
@@ -832,7 +832,7 @@
 
           <div class="upload-dropzone" onclick="document.getElementById('fileUploadInput').click()">
             <i class="fa-solid fa-cloud-arrow-up text-gold" style="font-size: 2.2rem; margin-bottom: 8px; display: block;"></i>
-            <p style="font-size: 0.9rem; font-weight: 700; color: #FFFFFF; margin-bottom: 4px;">اضغط هنا لاختيار المخططات أو الصور</p>
+            <p style="font-size: 0.9rem; font-weight: 700; color: var(--text-main); margin-bottom: 4px;">اضغط هنا لاختيار المخططات أو الصور</p>
             <p style="font-size: 0.76rem; color: var(--text-muted);">يدعم ملفات PDF, DWG, DXF, والصور (PNG, JPG) والملفات المضغوطة (أقصى حجم 25MB لكل ملف)</p>
             <input type="file" id="fileUploadInput" multiple style="display: none;" onchange="handleFilesSelected(event)" accept=".pdf,.dwg,.dxf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.zip,.rar">
           </div>
@@ -860,16 +860,16 @@
         <div class="success-icon-badge">
           <i class="fa-solid fa-check"></i>
         </div>
-        <h2 style="font-size: 1.5rem; font-weight: 900; color: #FFFFFF; margin-bottom: 6px;">تم استلام طلبكم بنجاح!</h2>
+        <h2 style="font-size: 1.5rem; font-weight: 900; color: var(--text-main); margin-bottom: 6px;">تم استلام طلبكم بنجاح!</h2>
         <p style="font-size: 0.88rem; color: var(--text-muted); line-height: 1.6; margin-bottom: 16px;">
           شكراً لتواصلكم مع شركة رواسي عدن للهندسة والمقاولات. تم تسجيل طلبكم وسيقوم مهندسونا بمراجعته والتواصل معكم في أقرب وقت.
         </p>
 
-        <div style="background: rgba(15, 23, 42, 0.7); border: 1px solid var(--border); border-radius: 18px; padding: 18px; margin-bottom: 20px;">
+        <div style="background: var(--bg-input); border: 1px solid var(--border); border-radius: 18px; padding: 18px; margin-bottom: 20px;">
           <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 4px;">رقم الطلب الفريد</div>
           <div class="request-number-pill" id="successRequestNo">SR-2026-0001</div>
 
-          <div style="display: flex; justify-content: center; gap: 20px; font-size: 0.82rem; color: #cbd5e1; margin-top: 10px; flex-wrap: wrap;">
+          <div style="display: flex; justify-content: center; gap: 20px; font-size: 0.82rem; color: var(--text-muted); margin-top: 10px; flex-wrap: wrap;">
             <details id="successCodeDetails"><summary>إظهار رمز المتابعة عند الحاجة</summary><b id="successVerifyCode" dir="ltr"></b></details>
             <div>تاريخ التقديم: <span id="successDate">--</span></div>
           </div>
@@ -880,8 +880,8 @@
           <p>استخدم هذه الميزة على جهازك الشخصي.</p>
           <p id="successSaveFeedback" role="status"></p>
         </div>
-        <div id="successServicesSummary" style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 24px; text-align: right; background: rgba(15, 23, 42, 0.5); padding: 14px; border-radius: 12px; border: 1px solid var(--border);">
-          <b style="color: #FFFFFF; display: block; margin-bottom: 6px;">الخدمات المشمولة بالطلب:</b>
+        <div id="successServicesSummary" style="font-size: 0.82rem; color: var(--text-muted); margin-bottom: 24px; text-align: right; background: var(--bg-input); padding: 14px; border-radius: 12px; border: 1px solid var(--border);">
+          <b style="color: var(--text-main); display: block; margin-bottom: 6px;">الخدمات المشمولة بالطلب:</b>
           <ul id="successServicesList" style="padding-right: 20px; margin: 0; line-height: 1.8;"></ul>
         </div>
 
@@ -905,7 +905,7 @@
   <div id="trackModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="trackModalTitle" style="display: none; position: fixed; inset: 0; z-index: 9999; background: rgba(0,0,0,0.75); backdrop-filter: blur(8px); justify-content: center;">
     <div class="form-box track-modal-panel">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <h3 id="trackModalTitle" style="font-size: 1.15rem; font-weight: 800; color: #FFFFFF; display: flex; align-items: center; gap: 8px;">
+        <h3 id="trackModalTitle" style="font-size: 1.15rem; font-weight: 800; color: var(--text-main); display: flex; align-items: center; gap: 8px;">
           <i class="fa-solid fa-magnifying-glass text-gold"></i>
           <span>متابعة حالة الطلب</span>
         </h3>
@@ -1019,7 +1019,7 @@
         }
       } catch (err) {
         grid.innerHTML = `
-          <div style="grid-column: 1/-1; text-align: center; padding: 40px; color: #fca5a5;">
+          <div style="grid-column: 1/-1; text-align: center; padding: 40px; color: var(--danger);">
             <i class="fa-solid fa-triangle-exclamation" style="font-size: 2rem; margin-bottom: 12px; display: block;"></i>
             <p style="font-weight: 700;">تعذر تحميل قائمة الخدمات من الخادم (${err.message}).</p>
             <button onclick="fetchServicesList()" class="btn btn-outline btn-sm" style="margin-top: 12px;">إعادة المحاولة</button>
@@ -1233,10 +1233,10 @@
         <div class="file-preview-item">
           <div style="display: flex; align-items: center; gap: 8px; overflow: hidden;">
             <i class="fa-solid fa-file-arrow-up text-gold"></i>
-            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; color: #FFFFFF;">${escapeHtml(f.fileName)}</span>
+            <span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; color: var(--text-main);">${escapeHtml(f.fileName)}</span>
             <span style="color: var(--text-muted); font-size: 0.72rem;">(${formatFileSize(f.size)})</span>
           </div>
-          <button type="button" onclick="removeUploadedFile(${i})" style="background: none; border: none; color: #ef4444; cursor: pointer; padding: 4px;">
+          <button type="button" onclick="removeUploadedFile(${i})" style="background: none; border: none; color: var(--danger); cursor: pointer; padding: 4px;">
             <i class="fa-solid fa-trash-can"></i>
           </button>
         </div>
@@ -1530,27 +1530,27 @@
         const panel=document.querySelector('#trackModal .track-modal-panel');
         const oldScroll=panel?.scrollTop||0;
         const statusMap = {
-          'new': { text: 'طلب جديد (قيد المراجعة الأولية)', color: '#60a5fa' },
-          'under_review': { text: 'قيد المراجعة الفنية ودراسة المخططات', color: '#f59e0b' },
-          'pricing': { text: 'جاري إعداد عرض السعر وجداول الكميات', color: '#fbbf24' },
-          'pending_manager': { text: 'بانتظار موافقة الإدارة', color: '#fbbf24' },
-          clarification: { text: 'بانتظار ردّك على خدمة العملاء', color: '#fbbf24' },
-          awaiting_catalog: { text: 'بانتظار اعتماد تعرفة الخدمة', color: '#fbbf24' },
-          'manager_changes': { text: 'قيد تعديل العرض', color: '#fbbf24' },
-          'client_changes': { text: 'أعيد بملاحظاتك', color: '#fbbf24' },
-          'client_accepted': { text: 'تمت الموافقة على العرض', color: '#34d399' },
-          'quoted': { text: 'تم إعداد عرض السعر والتواصل معكم', color: '#34d399' },
-          'converted': { text: 'تم اعتماده وتحويله لمشروع رسمي', color: '#10b981' },
-          'rejected': { text: 'ملغي أو معتذر عنه', color: '#f87171' }
+          'new': { text: 'طلب جديد (قيد المراجعة الأولية)', color: 'var(--info)' },
+          'under_review': { text: 'قيد المراجعة الفنية ودراسة المخططات', color: 'var(--warning)' },
+          'pricing': { text: 'جاري إعداد عرض السعر وجداول الكميات', color: 'var(--warning)' },
+          'pending_manager': { text: 'بانتظار موافقة الإدارة', color: 'var(--warning)' },
+          clarification: { text: 'بانتظار ردّك على خدمة العملاء', color: 'var(--warning)' },
+          awaiting_catalog: { text: 'بانتظار اعتماد تعرفة الخدمة', color: 'var(--warning)' },
+          'manager_changes': { text: 'قيد تعديل العرض', color: 'var(--warning)' },
+          'client_changes': { text: 'أعيد بملاحظاتك', color: 'var(--warning)' },
+          'client_accepted': { text: 'تمت الموافقة على العرض', color: 'var(--success)' },
+          'quoted': { text: 'تم إعداد عرض السعر والتواصل معكم', color: 'var(--success)' },
+          'converted': { text: 'تم اعتماده وتحويله لمشروع رسمي', color: 'var(--success)' },
+          'rejected': { text: 'ملغي أو معتذر عنه', color: 'var(--danger)' }
         };
-        const st = statusMap[r.status] || { text: r.status, color: '#94a3b8' };
+        const st = statusMap[r.status] || { text: r.status, color: 'var(--text-muted)' };
 
         resContainer.innerHTML = `
-          <div style="background: rgba(15, 23, 42, 0.9); border: 1px solid var(--gold); border-radius: 14px; padding: 14px; font-size: 0.82rem; text-align: right;">
-            <div style="font-weight: 800; color: #FFFFFF; font-size: 0.95rem; margin-bottom: 6px;">طلب رقم: <span style="color: var(--gold);">${escapeHtml(r.request_no)}</span></div>
+          <div style="background: var(--bg-input); border: 1px solid var(--gold); border-radius: 14px; padding: 14px; font-size: 0.82rem; text-align: right;">
+            <div style="font-weight: 800; color: var(--text-main); font-size: 0.95rem; margin-bottom: 6px;">طلب رقم: <span style="color: var(--gold);">${escapeHtml(r.request_no)}</span></div>
             <div style="margin-bottom: 4px;">العميل: <b>${escapeHtml(r.client_name)}</b></div>
             <div style="margin-bottom: 4px;">الحالة: <b style="color: ${st.color};">${escapeHtml(st.text)}</b></div>
-            ${r.quoted_amount != null ? `<div style="margin-bottom: 4px;">مبلغ عرض السعر: <b style="color: #34d399;">${escapeHtml(r.quoted_amount)} ${escapeHtml(r.currency || 'YER')}</b></div>` : ''}
+            ${r.quoted_amount != null ? `<div style="margin-bottom: 4px;">مبلغ عرض السعر: <b style="color: var(--success);">${escapeHtml(r.quoted_amount)} ${escapeHtml(r.currency || 'YER')}</b></div>` : ''}
             ${r.quote ? `<div style="white-space:pre-wrap;margin-top:10px">تفاصيل العرض: ${escapeHtml(r.quote.details)}<br>مدة التنفيذ: ${escapeHtml(r.quote.duration)}</div>${RequestWorkflow.quoteLines(r.quote)}${r.status === 'quoted' && r.source === 'guest' ? `<textarea id="guestQuoteNote" class="form-input-srv" placeholder="ملاحظاتك عند طلب التعديل"></textarea><button class="btn btn-primary" onclick="guestQuoteResponse(${Number(r.quote.id)},'accept')">الموافقة على العرض</button> <button class="btn btn-secondary" onclick="guestQuoteResponse(${Number(r.quote.id)},'changes')">إعادة العرض بملاحظات</button>` : ''}` : ''}
             ${r.messages && r.source === 'guest' ? `<div class="portal-thread"><h4>${r.status === 'clarification' ? 'محادثة خدمة العملاء' : 'مراسلات الطلب'}</h4>${RequestWorkflow.quantityFields(r)}${r.messages.map(m=>`<p class="sr-msg ${m.actor_type==='guest'?'mine':'theirs'}"><small>${m.actor_type==='guest'?'أنت':'رواسي عدن'}</small>${escapeHtml(m.message)}</p>`).join('')}<textarea id="guestMessage" class="form-input-srv" maxlength="4000" aria-describedby="guestMessageFeedback" oninput="clearGuestMessageFeedback()" placeholder="اكتب رسالتك"></textarea><p id="guestMessageFeedback" class="guest-message-feedback" role="status" aria-live="polite" hidden></p><button id="guestSendMessageBtn" type="button" class="btn btn-secondary" onclick="guestSendMessage()">إرسال الرسالة</button></div>` : ''}
             <div style="margin-top: 8px; color: var(--text-muted); font-size: 0.75rem;">تاريخ التقديم: ${new Date(r.created_at).toLocaleString('ar-YE')}</div>
@@ -1562,7 +1562,7 @@
       } catch (err) {
         if(silent || sequence!==trackRequestSequence)return;
         resContainer.innerHTML = `
-          <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 12px; padding: 10px; color: #fca5a5; font-size: 0.8rem; text-align: center;">
+          <div style="background: rgba(239, 68, 68, 0.15); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 12px; padding: 10px; color: var(--danger); font-size: 0.8rem; text-align: center;">
             <i class="fa-solid fa-circle-exclamation"></i> ${escapeHtml(err.message)}
           </div>
         `;

@@ -12,7 +12,7 @@
 
   <div class="app-container">
     <div style="margin-bottom: 16px;">
-      <h2 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF;">المستخلصات والمطالبات (IPCs)</h2>
+      <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main);">المستخلصات والمطالبات (IPCs)</h2>
       <p style="font-size: 0.8rem; color: var(--text-muted);">مراجعة واعتماد مستخلصات الأعمال وإرسال ملاحظاتك الهندسية</p>
     </div>
 
@@ -46,7 +46,7 @@
   <div id="decisionModal" class="modal-overlay">
     <div class="modal-box">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-        <h3 id="modalTitle" style="font-size: 1.1rem; font-weight: bold; color: #FFFFFF;">قرار العميل بشأن المستخلص</h3>
+        <h3 id="modalTitle" style="font-size: 1.1rem; font-weight: bold; color: var(--text-main);">قرار العميل بشأن المستخلص</h3>
         <button onclick="closeDecisionModal()" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.2rem;">
           <i class="fa-solid fa-xmark"></i>
         </button>
@@ -148,7 +148,7 @@
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
               <div>
                 <span style="font-size: 0.72rem; color: var(--gold); font-weight: bold;">${inv.project_name || 'مشروع'}</span>
-                <h3 style="font-size: 1.1rem; font-weight: 800; color: #FFFFFF; margin: 2px 0;">${inv.bill_no}</h3>
+                <h3 style="font-size: 1.1rem; font-weight: 800; color: var(--text-main); margin: 2px 0;">${inv.bill_no}</h3>
                 <div style="font-size: 0.75rem; color: var(--text-muted);">${ClientApp.formatDate(inv.date)} - ${inv.bill_type || 'مستخلص جاري'}</div>
               </div>
               <span class="badge ${isApproved ? 'badge-approved' : (isRejected ? 'badge-rejected' : 'badge-pending')}">
@@ -159,11 +159,11 @@
             <div style="background: var(--bg-input); padding: 12px 14px; border-radius: 14px; border: 1px solid var(--border); margin: 12px 0; font-size: 0.85rem;">
               <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
                 <span style="color: var(--text-muted);">إجمالي قيمة الأعمال المنجزة:</span>
-                <span style="color: #FFFFFF; font-weight: bold;">${ClientApp.formatMoney(inv.gross_amount || inv.amount)}</span>
+                <span style="color: var(--text-main); font-weight: bold;">${ClientApp.formatMoney(inv.gross_amount || inv.amount)}</span>
               </div>
               <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
                 <span style="color: var(--text-muted);">الاستقطاعات والضمان (Deductions):</span>
-                <span style="color: #EF4444;">- ${ClientApp.formatMoney(inv.deduction)}</span>
+                <span style="color: var(--danger);">- ${ClientApp.formatMoney(inv.deduction)}</span>
               </div>
               <div style="display: flex; justify-content: space-between; padding-top: 6px; border-top: 1px dashed var(--border);">
                 <span style="color: var(--gold); font-weight: bold;">صافي المستحق للمستخلص:</span>
@@ -172,8 +172,8 @@
             </div>
 
             ${inv.client_approval_notes ? `
-              <div style="padding: 8px 12px; background: rgba(21, 34, 56, 0.6); border-radius: 10px; font-size: 0.75rem; color: var(--text-muted); margin-bottom: 12px; border: 1px solid var(--border);">
-                <b style="color: #FFFFFF;">ملاحظتك المسجلة:</b> ${inv.client_approval_notes}
+              <div style="padding: 8px 12px; background: var(--bg-input); border-radius: 10px; font-size: 0.75rem; color: var(--text-muted); margin-bottom: 12px; border: 1px solid var(--border);">
+                <b style="color: var(--text-main);">ملاحظتك المسجلة:</b> ${inv.client_approval_notes}
               </div>
             ` : ''}
 

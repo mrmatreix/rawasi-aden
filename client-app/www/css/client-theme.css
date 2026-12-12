@@ -5,7 +5,7 @@
  */
 
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
-@import url("portal-modern.css?v=2");
+@import url("portal-modern.css?v=3");
 
 :root {
   --bg-main: #0B1329;
@@ -24,6 +24,10 @@
   --warning: #F59E0B;
   --danger: #EF4444;
   --info: #3B82F6;
+  --action-bg: #e8ba55;
+  --on-action: #231800;
+  --on-brand: #fff;
+  --font-ui: "Cairo", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sans-serif;
   --nav-height: 64px;
 }
 
@@ -35,9 +39,10 @@
 }
 
 body {
-  font-family: 'Cairo', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-ui);
   background-color: var(--bg-main);
   color: var(--text-main);
+  line-height: 1.6;
   direction: rtl;
   text-align: right;
   min-height: 100vh;
@@ -266,8 +271,8 @@ body {
 
 .badge-approved { background: rgba(16, 185, 129, 0.15); color: #10B981; border: 1px solid rgba(16, 185, 129, 0.3); }
 .badge-pending { background: rgba(245, 158, 11, 0.15); color: #F59E0B; border: 1px solid rgba(245, 158, 11, 0.3); }
-.badge-rejected { background: rgba(239, 68, 68, 0.15); color: #EF4444; border: 1px solid rgba(239, 68, 68, 0.3); }
-.badge-active { background: rgba(59, 130, 246, 0.15); color: #3B82F6; border: 1px solid rgba(59, 130, 246, 0.3); }
+.badge-rejected { background: rgba(239, 68, 68, 0.15); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.3); }
+.badge-active { background: rgba(59, 130, 246, 0.15); color: var(--info); border: 1px solid rgba(59, 130, 246, 0.3); }
 
 /* Form Controls */
 .form-group {
@@ -386,14 +391,14 @@ body {
 }
 
 .tab-btn:hover {
-  color: #F8FAFC;
+  color: var(--text-main);
   background: rgba(255, 255, 255, 0.06);
 }
 
 .tab-btn.active {
   background: linear-gradient(135deg, rgba(212, 175, 55, 0.25) 0%, rgba(212, 175, 55, 0.12) 100%);
   border: 1.5px solid var(--gold);
-  color: #FFFFFF;
+  color: var(--text-main);
   box-shadow: 0 4px 16px rgba(212, 175, 55, 0.25);
   font-weight: 800;
 }
@@ -555,9 +560,9 @@ body {
 .sr-card__title { margin: 2px 0 0; font-size: 1rem; font-weight: 800; color: var(--text-main); }
 .sr-status { flex: none; font-size: .72rem; font-weight: 800; padding: 5px 10px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
 .sr-status.tone-wait { color: #F59E0B; background: rgba(245,158,11,.12); border-color: rgba(245,158,11,.35); }
-.sr-status.tone-action { color: #0B1329; background: var(--gold); border-color: var(--gold); }
+.sr-status.tone-action { color: var(--on-action); background: var(--action-bg); border-color: var(--action-bg); }
 .sr-status.tone-ok { color: #10B981; background: rgba(16,185,129,.12); border-color: rgba(16,185,129,.35); }
-.sr-status.tone-bad { color: #EF4444; background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); }
+.sr-status.tone-bad { color: var(--danger); background: rgba(239,68,68,.12); border-color: rgba(239,68,68,.35); }
 .sr-status.tone-info { color: #60A5FA; background: rgba(59,130,246,.12); border-color: rgba(59,130,246,.35); }
 .sr-steps { display: flex; gap: 4px; padding: 0 16px 14px; }
 .sr-steps span { flex: 1; height: 5px; border-radius: 4px; background: rgba(148,163,184,.18); }

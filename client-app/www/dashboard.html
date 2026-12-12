@@ -16,7 +16,7 @@
       <div style="display: flex; justify-content: space-between; align-items: flex-start;">
         <div>
           <div style="font-size: 0.75rem; color: var(--gold); font-weight: 700; text-transform: uppercase;">بوابة العميل</div>
-          <h2 id="clientGreeting" style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF; margin: 4px 0;"><span class="sk-text" style="width: 9em; height: 1.1em;" aria-label="جاري التحميل"></span></h2>
+          <h2 id="clientGreeting" style="font-size: 1.25rem; font-weight: 800; color: var(--text-main); margin: 4px 0;"><span class="sk-text" style="width: 9em; height: 1.1em;" aria-label="جاري التحميل"></span></h2>
           <p id="clientCompany" style="font-size: 0.8rem; color: var(--text-muted);"></p>
         </div>
         <div style="background: var(--gold-glow); border: 1px solid var(--gold); width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--gold); font-size: 1.2rem;">
@@ -24,9 +24,9 @@
         </div>
       </div>
 
-      <div id="pendingInvoicesAlert" style="display: none; margin-top: 14px; padding: 10px 14px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 12px; font-size: 0.82rem; color: #F59E0B;">
+      <div id="pendingInvoicesAlert" style="display: none; margin-top: 14px; padding: 10px 14px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 12px; font-size: 0.82rem; color: var(--warning);">
         <i class="fa-solid fa-triangle-exclamation"></i> يوجد لديك <b id="pendingCount">0</b> مستخلصات بانتظار الاعتماد.
-        <a href="invoices.html" style="color: #FFFFFF; text-decoration: underline; margin-right: 6px; font-weight: bold;">معاينة الآن</a>
+        <a href="invoices.html" style="color: var(--text-main); text-decoration: underline; margin-right: 6px; font-weight: bold;">معاينة الآن</a>
       </div>
     </div>
 
@@ -78,9 +78,9 @@
       </div>
 
       <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted); margin-top: 8px;">
-        <span>المشاريع النشطة: <b id="activeProjectsCount" style="color: #FFFFFF;">0</b></span>
-        <span>المكتملة: <b id="completedProjectsCount" style="color: #FFFFFF;">0</b></span>
-        <span>الإجمالي: <b id="totalProjectsCount" style="color: #FFFFFF;">0</b></span>
+        <span>المشاريع النشطة: <b id="activeProjectsCount" style="color: var(--text-main);">0</b></span>
+        <span>المكتملة: <b id="completedProjectsCount" style="color: var(--text-main);">0</b></span>
+        <span>الإجمالي: <b id="totalProjectsCount" style="color: var(--text-main);">0</b></span>
       </div>
     </div>
 
@@ -168,7 +168,7 @@
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px;">
             <div>
               <span style="font-size: 0.7rem; color: var(--gold); font-weight: bold;">${p.code || 'مشروع هندسي'}</span>
-              <h4 style="font-size: 0.95rem; font-weight: 700; color: #FFFFFF;">${p.name}</h4>
+              <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--text-main);">${p.name}</h4>
             </div>
             <span class="badge ${p.status === 'active' ? 'badge-active' : 'badge-approved'}">
               ${p.status === 'active' ? 'قيد التنفيذ' : 'مكتمل'}
@@ -176,7 +176,7 @@
           </div>
 
           <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted); margin-top: 8px;">
-            <span>قيمة العقد: <b style="color: #FFFFFF;">${ClientApp.formatMoney(p.contract_value)}</b></span>
+            <span>قيمة العقد: <b style="color: var(--text-main);">${ClientApp.formatMoney(p.contract_value)}</b></span>
             <span>نسبة الإنجاز: <b style="color: ${ClientApp.isHidden(p.progress_percentage) ? 'var(--text-muted)' : 'var(--gold)'};">${ClientApp.formatProgress(p.progress_percentage)}</b></span>
           </div>
 

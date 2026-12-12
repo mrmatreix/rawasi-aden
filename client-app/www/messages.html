@@ -13,7 +13,7 @@
   <div class="app-container">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
       <div>
-        <h2 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF;">التواصل والمراسلات</h2>
+        <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main);">التواصل والمراسلات</h2>
         <p style="font-size: 0.8rem; color: var(--text-muted);">قناة مباشرة للتواصل الرسمي مع إدارة شركة رواسي عدن</p>
       </div>
       <button onclick="openNewMessageModal()" class="btn btn-primary btn-sm" style="white-space: nowrap;">
@@ -34,7 +34,7 @@
   <div id="newMessageModal" class="modal-overlay">
     <div class="modal-box">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <h3 style="font-size: 1.15rem; font-weight: bold; color: #FFFFFF;">إرسال رسالة جديدة للإدارة</h3>
+        <h3 style="font-size: 1.15rem; font-weight: bold; color: var(--text-main);">إرسال رسالة جديدة للإدارة</h3>
         <button onclick="closeNewMessageModal()" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.2rem;">
           <i class="fa-solid fa-xmark"></i>
         </button>
@@ -154,7 +154,7 @@
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
               <div>
                 <span style="font-size: 0.72rem; color: var(--gold); font-weight: bold;">${ClientApp.escape(m.project_name || 'استفسار عام')}</span>
-                <h4 style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin: 2px 0;">${ClientApp.escape(m.subject)}</h4>
+                <h4 style="font-size: 1.05rem; font-weight: 800; color: var(--text-main); margin: 2px 0;">${ClientApp.escape(m.subject)}</h4>
                 <div style="font-size: 0.72rem; color: var(--text-muted);">${ClientApp.formatDate(m.created_at)}</div>
               </div>
               <span class="badge ${statusBadge}">${statusText}</span>
@@ -172,7 +172,7 @@
                   </span>
                   <span style="font-size: 0.7rem; color: var(--text-muted);">${ClientApp.formatDate(m.replied_at)}</span>
                 </div>
-                <p style="font-size: 0.85rem; color: #FFFFFF; line-height: 1.5;">${ClientApp.escape(m.reply_body)}</p>
+                <p style="font-size: 0.85rem; color: var(--text-main); line-height: 1.5;">${ClientApp.escape(m.reply_body)}</p>
               </div>
             ` : `
               <div style="font-size: 0.72rem; color: var(--text-muted); text-align: left;">

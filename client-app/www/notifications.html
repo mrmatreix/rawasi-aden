@@ -13,7 +13,7 @@
   <div class="app-container">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
       <div>
-        <h2 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF;">مركز الإشعارات</h2>
+        <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main);">مركز الإشعارات</h2>
         <p style="font-size: 0.8rem; color: var(--text-muted);">تحديثات طلبات الخدمات والمستخلصات والدفعات والمشاريع</p>
       </div>
       <button onclick="markAllAsRead()" class="btn btn-secondary btn-sm" style="white-space: nowrap;">
@@ -92,14 +92,14 @@
 
         const refType=['invoice','payment','project','service_request'].includes(n.reference_type) ? n.reference_type : '';
         return `
-          <div class="card" style="${!n.is_read ? 'border-color: rgba(212, 175, 55, 0.4); background: rgba(28, 43, 74, 0.9);' : ''} cursor: pointer;" onclick="handleNotifClick(${Number(n.id)}, '${refType}', ${Number(n.reference_id)})">
+          <div class="card" style="${!n.is_read ? 'border-color: rgba(212, 175, 55, 0.4); background: var(--bg-input);' : ''} cursor: pointer;" onclick="handleNotifClick(${Number(n.id)}, '${refType}', ${Number(n.reference_id)})">
             <div style="display: flex; gap: 12px; align-items: flex-start;">
               <div style="width: 40px; height: 40px; border-radius: 12px; background: ${bg}; display: flex; align-items: center; justify-content: center; color: ${iconColor}; font-size: 1.1rem; flex-shrink: 0;">
                 <i class="fa-solid ${icon}"></i>
               </div>
               <div style="flex: 1;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                  <h4 style="font-size: 0.95rem; font-weight: bold; color: #FFFFFF;">${ClientApp.escape(n.title)}</h4>
+                  <h4 style="font-size: 0.95rem; font-weight: bold; color: var(--text-main);">${ClientApp.escape(n.title)}</h4>
                   ${!n.is_read ? '<span style="width: 8px; height: 8px; border-radius: 50%; background: var(--gold);"></span>' : ''}
                 </div>
                 <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 6px;">${ClientApp.escape(n.body)}</p>
