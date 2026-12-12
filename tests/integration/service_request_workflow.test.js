@@ -164,6 +164,15 @@ test('manager approval and client response apply to the correct quote and accoun
   assert.equal((await api('/api/auth/staff-access',supervisorToken)).status,200);
   assert.equal((await api('/api/auth/staff-access',staffToken)).status,403);
   await db.run('UPDATE users SET password_hash=?,two_factor_enabled=0 WHERE id=?',[require('bcryptjs').hashSync('test-password-123',4),supervisorId]);
+  const profile=await api('/api/auth/me',supervisorToken);
+  assert.equal(profile.status,200);
+  assert.equal(profile.data.user.username,'app-supervisor');
+  assert.equal(profile.data.user.two_factor_enabled,false);
+  assert.equal(profile.data.user.two_factor_pin,undefined);
+  await db.run('UPDATE users SET two_factor_enabled=1 WHERE id=?',[supervisorId]);
+  assert.equal((await api('/api/auth/me',supervisorToken)).data.user.two_factor_enabled,true);
+  await db.run('UPDATE users SET two_factor_enabled=0 WHERE id=?',[supervisorId]);
+  assert.equal((await api('/api/admin/client-users/service-request-supervisor',supervisorToken)).status,403);
   const supervisorLogin=await api('/api/auth/login',null,'POST',{username:'app-supervisor',password:'test-password-123'});assert.equal(supervisorLogin.status,200);assert.ok(supervisorLogin.data.token);
   assert.equal((await api('/api/users',supervisorToken)).status,403);
   assert.equal((await api('/api/admin/client-users/service-requests/'+guest,supervisorToken)).status,404);

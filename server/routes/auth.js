@@ -472,6 +472,18 @@ async function completeLoginSession(user, req, res, { force, deviceInfo, deviceI
 }
 
 // 1. تسجيل الدخول (Login) مع فحص محدد المحاولات Rate Limiter والتحقق بخطوتين 2FA
+async function staffTwoFactorEnabled(user) {
+  if (user.two_factor_enabled != null)
+    return [1, '1', true].includes(user.two_factor_enabled);
+  if (user.role !== 'admin' && user.username !== 'admin') return false;
+  try {
+    const setting = await get("SELECT value FROM settings WHERE key = 'admin_2fa_enabled'");
+    return !setting || ['1', 'true'].includes(setting.value);
+  } catch {
+    return true;
+  }
+}
+
 router.post('/login', loginRateLimiter, async (req, res) => {
   try {
     const { username, password, force, deviceInfo, deviceId, deviceName } = req.body;
@@ -532,19 +544,7 @@ router.post('/login', loginRateLimiter, async (req, res) => {
       return res.status(403).json({ success: false, message: 'هذا الحساب معطل حالياً، يرجى مراجعة إدارة النظام' });
     }
 
-    // التحقق هل الحساب مفعل له 2FA (المدير العام أو أي مستخدم مفعّل له التحقق بخطوتين)
-    let is2FaEnabled = (user.two_factor_enabled !== undefined && user.two_factor_enabled !== null)
-      ? (user.two_factor_enabled === 1 || user.two_factor_enabled === '1' || user.two_factor_enabled === true)
-      : (user.role === 'admin' || user.username === 'admin');
-
-    if (user.role === 'admin' || user.username === 'admin') {
-      try {
-        const row2fa = await get("SELECT value FROM settings WHERE `key` = 'admin_2fa_enabled'");
-        if (row2fa && (user.two_factor_enabled === undefined || user.two_factor_enabled === null)) {
-          is2FaEnabled = (row2fa.value === '1' || row2fa.value === 'true');
-        }
-      } catch (e) {}
-    }
+    const is2FaEnabled = await staffTwoFactorEnabled(user);
 
     if (is2FaEnabled) {
       const tempToken = jwt.sign(
@@ -715,7 +715,7 @@ router.get('/me', requireAuth, async (req, res) => {
 
   try {
     const decoded = jwt.verify(token, JWT_SECRET);
-    const user = await get('SELECT id, username, full_name, role, email, phone, status, permissions, is_logged_in, session_token, active_sessions, branch_id, branch, department_id, department, allowed_projects, allowed_branches, allowed_departments FROM users WHERE id = ?', [decoded.id]);
+    const user = await get('SELECT id, username, full_name, role, email, phone, status, permissions, two_factor_enabled, is_logged_in, session_token, active_sessions, branch_id, branch, department_id, department, allowed_projects, allowed_branches, allowed_departments FROM users WHERE id = ?', [decoded.id]);
     if (!user) {
       return res.status(404).json({ success: false, message: 'المستخدم غير موجود' });
     }
@@ -762,6 +762,7 @@ router.get('/me', requireAuth, async (req, res) => {
         full_name: user.full_name,
         role: user.role,
         status: user.status,
+        two_factor_enabled: await staffTwoFactorEnabled(user),
         branch_id: user.branch_id || 1,
         branch: user.branch || 'المركز الرئيسي',
         department_id: user.department_id || 1,
