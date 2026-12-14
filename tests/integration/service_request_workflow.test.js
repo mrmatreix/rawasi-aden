@@ -123,7 +123,12 @@ test('manager approval and client response apply to the correct quote and accoun
   assert.equal((await api('/api/admin/client-users/service-request-supervisor',internal,'PUT',{supervisor_id:admin})).status,200);
   assert.equal((await api('/api/admin/client-users/guest-access-settings',internal)).data.days,90);
   assert.equal((await api('/api/admin/client-users/guest-access-settings',internal,'PUT',{days:0})).status,400);
-  const submitted=await api(portal+'/services/requests',null,'POST',{client_name:'Guest test',phone:'777000000',service_ids:[service]});
+  const submitted=await api(portal+'/services/requests',null,'POST',{
+    client_name:'Guest test', phone:'777000000', email:'guest-project@example.com',
+    project_name:'مشروع الزائر', project_type:'سكني', location:'عدن - المنصورة',
+    description:'تشطيبات الدور الأول', expected_start_date:'2095-01-03', notes:'التنسيق قبل الزيارة',
+    service_ids:[service]
+  });
   assert.equal(submitted.status,200,JSON.stringify(submitted.data));assert.match(submitted.data.data.verification_code,/^[a-f0-9]{28}$/);
   const guest=submitted.data.data.request_id, code=submitted.data.data.verification_code, number=submitted.data.data.request_no;
   const uploadDir=path.join(require('../../server/config/environment').storage.uploads,'service_requests');fs.mkdirSync(uploadDir,{recursive:true});
@@ -285,7 +290,48 @@ test('manager approval and client response apply to the correct quote and accoun
   const guestAfterApproval=await guestTrack.json();assert.equal(guestAfterApproval.request.quote.id,guestQuote);assert.equal(Number(guestAfterApproval.request.quote.amount),42);assert.equal(guestAfterApproval.request.status,'quoted');
 
   assert.equal((await api(portal+'/services/requests/guest-response',null,'POST',{request_no:number,verification_code:'123456',decision:'accept',quote_id:guestQuote})).status,400);
-  assert.equal((await api(portal+'/services/requests/guest-response',null,'POST',{request_no:number,verification_code:code,decision:'accept',quote_id:guestQuote})).status,200);
+  assert.equal(await db.get('SELECT id FROM projects WHERE code=?',['PRJ-SR-'+guest]),null);
+  const acceptGuestQuote = () => api(portal+'/services/requests/guest-response',null,'POST',{
+    request_no:number, verification_code:code, decision:'accept', quote_id:guestQuote
+  });
+  const guestCenterCode = 'CC-SR-'+guest;
+  const clientsBeforeAcceptance = (await db.get('SELECT COUNT(*) AS n FROM clients')).n;
+  await db.run('INSERT INTO cost_centers(code,name) VALUES (?,?)',[guestCenterCode,'اختبار فشل إنشاء المشروع']);
+  const { convertAcceptedRequest } = require('../../server/services/serviceRequestConversionService');
+  await assert.rejects(db.transaction(async tx => {
+    await tx.run("UPDATE service_requests SET status='client_accepted' WHERE id=?",[guest]);
+    await tx.run("UPDATE service_request_quotes SET state='accepted' WHERE id=?",[guestQuote]);
+    await convertAcceptedRequest(tx, guest, { type:'guest', id:null });
+  }), /cost_centers.code/);
+  assert.equal((await db.get('SELECT status FROM service_requests WHERE id=?',[guest])).status,'quoted');
+  assert.equal((await db.get('SELECT state FROM service_request_quotes WHERE id=?',[guestQuote])).state,'sent');
+  assert.equal(await db.get('SELECT id FROM projects WHERE code=?',['PRJ-SR-'+guest]),null);
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM clients')).n,clientsBeforeAcceptance);
+  await db.run('DELETE FROM cost_centers WHERE code=?',[guestCenterCode]);
+  const guestResponses = await Promise.all([acceptGuestQuote(), acceptGuestQuote()]);
+  assert.deepEqual(guestResponses.map(response => response.status).sort(), [200,409]);
+  const accepted = guestResponses.find(response => response.status === 200).data;
+  assert.equal(accepted.request_status,'converted');
+  const guestProject = await db.get('SELECT * FROM projects WHERE code=?',[accepted.project_code]);
+  assert.equal(guestProject.name,'مشروع الزائر');
+  assert.equal(guestProject.location,'عدن - المنصورة');
+  assert.equal(guestProject.description,'تشطيبات الدور الأول');
+  assert.equal(guestProject.start_date,'2095-01-03');
+  assert.equal(guestProject.contract_value,42);
+  assert.match(guestProject.notes,/التنسيق قبل الزيارة/);
+  const guestClient = await db.get('SELECT * FROM clients WHERE id=?',[guestProject.client_id]);
+  assert.equal(guestClient.name,'Guest test');
+  assert.equal(guestClient.phone,'777000000');
+  assert.equal(guestClient.email,'guest-project@example.com');
+  assert.equal(guestClient.address,'عدن - المنصورة');
+  assert.ok(guestClient.party_no);
+  const listedProject = (await api('/api/projects',internal)).data.data.find(row => row.id === guestProject.id);
+  assert.equal(listedProject.client_name,'Guest test');
+  assert.equal(listedProject.location,'عدن - المنصورة');
+  const listedClient = (await api('/api/clients',internal)).data.data.find(row => row.id === guestClient.id);
+  assert.equal(listedClient.phone,'777000000');
+  assert.equal((await api('/api/clients/'+guestClient.id,internal)).data.data.email,'guest-project@example.com');
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM projects WHERE code=?',[accepted.project_code])).n,1);
   assert.equal((await api('/api/admin/client-users/service-request-supervisor',internal,'PUT',{supervisor_id:supervisorId})).status,200);
   const custom=await api(portal+'/services/requests',clientToken(owner),'POST',{client_name:'Test',phone:'777000000',request_items:[{custom_description:'تثبيت حساس خاص',quantity:3}]});
   assert.equal(custom.status,200,JSON.stringify(custom.data));

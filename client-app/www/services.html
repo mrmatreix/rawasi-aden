@@ -1663,6 +1663,7 @@
       try {
         const response=await fetch('/api/client-portal/services/requests/guest-response',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...(usingSavedGuest?{}:manualGuestCredentials()),decision,quote_id:quoteId,note})});
         const data=await response.json();if(!data.success)throw new Error(data.message);await executeTrackRequest();
+        if (data.project_code) alert(`تم قبول عرض السعر وفتح المشروع برقم ${data.project_code}`);
       } catch(err){alert(err.message||'تعذر إرسال الرد');}
     }
 

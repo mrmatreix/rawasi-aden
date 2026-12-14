@@ -30,6 +30,7 @@ const crypto = require('crypto');
 const pushNotificationService = require('../services/pushNotificationService');
 const BoqProgress = require('../services/boqProgressService');
 const requestWorkflow = require('../services/serviceRequestWorkflow');
+const { convertAcceptedRequest } = require('../services/serviceRequestConversionService');
 
 // تطبيق محدد الطلبات العام لبوابة العملاء
 router.use(checkClientRateLimit);
@@ -895,8 +896,15 @@ router.post('/services/requests/guest-response', async (req,res) => {
       if(!updated.changes)return {status:409,message:'حالة الطلب تغيرت'};
       await tx.run('UPDATE service_request_quotes SET state=?,client_response=?,client_responded_at=CURRENT_TIMESTAMP WHERE id=?',[decision==='accept'?'accepted':'changes_requested',note,quote.id]);
       await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[request.id,'guest',null,decision==='accept'?'client_accepted':'client_changes',note]);
-      await requestWorkflow.notifyStaff(tx,request.id,[request.assigned_to],decision==='accept'?'client_accepted':'client_changes',`تم تسجيل قرار العميل بشأن الطلب ${request.request_no}`);
-      return {status:200};
+      if (decision === 'accept') {
+        const project = await convertAcceptedRequest(tx, request.id, { type: 'guest', id: null });
+        await requestWorkflow.notifyStaff(tx, request.id, [request.assigned_to], 'client_accepted',
+          `وافق الزائر على العرض للطلب ${request.request_no}، وأُنشئ المشروع ${project.projectCode}`);
+        return { status: 200, request_status: 'converted', project_code: project.projectCode };
+      }
+      await requestWorkflow.notifyStaff(tx, request.id, [request.assigned_to], 'client_changes',
+        `طلب الزائر تعديل العرض للطلب ${request.request_no}`);
+      return { status: 200, request_status: 'client_changes' };
     });
     if(result.status===200)requestWorkflow.broadcast();
     res.status(result.status).json({success:result.status===200,...result});
