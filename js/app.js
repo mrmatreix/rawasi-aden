@@ -1017,9 +1017,9 @@ const App = {
         } else {
           const renderRows = (pageList) => {
             tbody.innerHTML = pageList.map(c => {
-              const contractCount = Number(c.contract_count || 0);
-              const projectCount = Number(c.project_count || 0);
-              const billsCount = Number(c.bills_count || 0);
+              const contractCount = Number(c.total_contracts_count ?? c.contract_count ?? 0);
+              const projectCount = Number(c.total_projects_count ?? c.project_count ?? 0);
+              const billsCount = Number(c.total_bills_count ?? c.bills_count ?? 0);
               const invoicedAmt = Number(c.net_invoiced_claims !== undefined ? c.net_invoiced_claims : (c.total_due || 0));
               const collectedAmt = Number(c.total_collections !== undefined ? c.total_collections : (c.total_paid || 0));
               const retentionAmt = Number(c.active_retention_balance || 0);
