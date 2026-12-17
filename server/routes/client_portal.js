@@ -28,6 +28,9 @@ const {
 } = require('../middleware/client_auth');
 const crypto = require('crypto');
 const pushNotificationService = require('../services/pushNotificationService');
+const BoqProgress = require('../services/boqProgressService');
+const requestWorkflow = require('../services/serviceRequestWorkflow');
+const { convertAcceptedRequest } = require('../services/serviceRequestConversionService');
 
 // تطبيق محدد الطلبات العام لبوابة العملاء
 router.use(checkClientRateLimit);
@@ -476,6 +479,24 @@ router.get('/services', async (req, res) => {
  * POST /api/client-portal/services/requests
  * تقديم طلب خدمات جديد (سواء كان زائر أو عميل مسجل)
  */
+router.post('/services/requests/estimate', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  try {
+    const {items,currency='YER'} = req.body || {};
+    if (!/^[A-Z]{3}$/.test(currency) || !Array.isArray(items) || !items.length || items.length > 50)
+      throw requestWorkflow.error(400,'اختر خدمة وعملة صالحتين لحساب التقدير');
+    const selections = items.map(item => {
+      if (item?.service_id == null && item?.custom === true) return {custom:'خدمة غير مدرجة',quantity:null};
+      const serviceId = Number(item?.service_id);
+      if (!Number.isSafeInteger(serviceId) || serviceId < 1) throw requestWorkflow.error(400,'اختر خدمة صالحة');
+      return {serviceId,quantity:item.quantity === '' || item.quantity == null ? null : requestWorkflow.quantity(item.quantity)};
+    });
+    res.json({success:true,estimate:await requestWorkflow.estimateRequest(db,selections,currency)});
+  } catch(err) {
+    res.status(err.statusCode||500).json({success:false,message:err.statusCode?err.message:'تعذر حساب التقدير'});
+  }
+});
+
 router.post('/services/requests', async (req, res) => {
   const writtenFiles=[];let requestCommitted=false;
   try {
@@ -492,6 +513,7 @@ router.post('/services/requests', async (req, res) => {
       expected_start_date,
       notes,
       service_ids,
+      request_items,
       attachments = []
     } = req.body;
 
@@ -511,18 +533,29 @@ router.post('/services/requests', async (req, res) => {
       parsedServiceIds = service_ids.split(',').map(id => parseInt(id.trim(), 10)).filter(id => !isNaN(id) && id > 0);
     }
 
-    if (parsedServiceIds.length === 0) {
+    const submittedItems = request_items === undefined ? null : request_items;
+    if (submittedItems !== null && (!Array.isArray(submittedItems) || submittedItems.length < 1 || submittedItems.length > 50))
+      throw requestWorkflow.error(400,'أدخل من بند واحد إلى 50 بندًا');
+    const items = submittedItems ? submittedItems.map(item => {
+      const serviceId = item?.service_id == null ? null : Number(item.service_id);
+      const custom = String(item?.custom_description || '').trim();
+      if ((serviceId === null ? !custom || custom.length > 500 : !Number.isSafeInteger(serviceId) || serviceId <= 0 || custom))
+        throw requestWorkflow.error(400,'اختر خدمة من القائمة أو اكتب وصف الخدمة الجديدة');
+      return { serviceId, custom, quantity: requestWorkflow.quantity(item?.quantity) };
+    }) : [...new Set(parsedServiceIds)].map(serviceId=>({serviceId,custom:'',quantity:null}));
+    if (!items.length || items.length > 50) {
       return res.status(400).json({ success: false, message: 'يرجى اختيار خدمة هندسية واحدة على الأقل' });
     }
 
     // جلب الخدمات المختارة للتأكد من وجودها ونشاطها
+    parsedServiceIds = [...new Set(items.map(item=>item.serviceId).filter(Boolean))];
     const placeholders = parsedServiceIds.map(() => '?').join(',');
-    const activeServices = await db.query(`
+    const activeServices = parsedServiceIds.length ? await db.query(`
       SELECT id, title FROM engineering_services
       WHERE id IN (${placeholders}) AND is_active = 1
-    `, parsedServiceIds);
+    `, parsedServiceIds) : [];
 
-    if (!activeServices || activeServices.length === 0) {
+    if (activeServices.length !== parsedServiceIds.length) {
       return res.status(400).json({ success: false, message: 'الخدمات المختارة غير صالحة أو غير نشطة حالياً' });
     }
 
@@ -594,6 +627,8 @@ router.post('/services/requests', async (req, res) => {
     }
 
     // 5. حفظ الطلب الرئيسي في قاعدة البيانات
+    const cleanCurrency = String(currency || 'YER').trim().toUpperCase();
+    if(!/^[A-Z]{3}$/.test(cleanCurrency))throw requestWorkflow.error(400,'حدد رمز عملة صالحاً');
     const cleanClientName = String(client_name).trim();
     const cleanPhone = normalizeDigits(String(phone).trim());
     const cleanEmail = email ? String(email).trim().toLowerCase() : null;
@@ -602,7 +637,7 @@ router.post('/services/requests', async (req, res) => {
     const cleanLocation = location ? String(location).trim() : null;
     const cleanDesc = description ? String(description).trim() : null;
     const cleanNotes = notes ? String(notes).trim() : null;
-    const budgetNum = estimated_budget ? parseFloat(estimated_budget) : null;
+    const budgetNum = requestWorkflow.proposedBudget(estimated_budget);
 
     const supervisorSetting=await db.get("SELECT value FROM settings WHERE `key`='service_request_supervisor_id'");
     let supervisorId=Number(supervisorSetting?.value)||null;
@@ -613,13 +648,14 @@ router.post('/services/requests', async (req, res) => {
     }
 
     const requestId = await db.transaction(async tx=>{
+    const initialEstimate = source === 'guest' && submittedItems ? await requestWorkflow.estimateRequest(tx,items,cleanCurrency) : null;
     const insertResult = await tx.run(`
       INSERT INTO service_requests (
         request_no, client_user_id, source, client_name, phone, email,
         project_name, project_type, location, description,
-        estimated_budget, currency, expected_start_date, notes,
+        estimated_budget, currency, expected_start_date, notes, initial_estimate_json,
         attachments, status, verification_code, assigned_to, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     `, [
       requestNo,
       clientUserId,
@@ -632,9 +668,10 @@ router.post('/services/requests', async (req, res) => {
       cleanLocation,
       cleanDesc,
       budgetNum,
-      currency || 'YER',
+      cleanCurrency,
       expected_start_date || null,
       cleanNotes,
+      initialEstimate ? JSON.stringify(initialEstimate) : null,
       JSON.stringify(savedAttachments),
       verificationCode,
       supervisorId
@@ -643,19 +680,28 @@ router.post('/services/requests', async (req, res) => {
     const requestId = insertResult.lastID || insertResult.insertId;
 
     // 6. حفظ عناصر الخدمات المختارة ضمن الطلب الرئيسي الواحد
-    for (const s of activeServices) {
+    let customServiceId;
+    if (items.some(item=>item.custom)) {
+      await tx.run("INSERT OR IGNORE INTO engineering_services(code,title,is_active) VALUES ('SR-CUSTOM-REQUEST','خدمة أخرى',0)");
+      customServiceId=(await tx.get("SELECT id FROM engineering_services WHERE code='SR-CUSTOM-REQUEST'")).id;
+    }
+    const titles = new Map(activeServices.map(service=>[service.id,service.title]));
+    for (const item of items) {
       await tx.run(`
-        INSERT INTO service_request_items (request_id, service_id, service_title, created_at)
-        VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-      `, [requestId, s.id, s.title]);
+        INSERT INTO service_request_items (request_id, service_id, service_title, quantity, custom_description)
+        VALUES (?, ?, ?, ?, ?)
+      `, [requestId, item.serviceId || customServiceId, titles.get(item.serviceId) || 'خدمة أخرى', item.quantity, item.custom || null]);
     }
 
     await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)', [requestId,'system',null,'request_received','مرحباً بكم في رواسي عدن، استلمنا طلبكم وسيتم تحويله للمشرف لمراجعته والتواصل معكم.']);
     if(supervisorId) await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[requestId,'system',null,'supervisor_assigned',`أُحيل الطلب إلى مشرف الخدمة رقم ${supervisorId}`]);
+    await requestWorkflow.notifyStaff(tx, requestId, supervisorId ? [supervisorId] : await requestWorkflow.support(tx),
+      'request_received', `طلب خدمات جديد ${requestNo}`);
 
       return requestId;
     });
     requestCommitted=true;
+    requestWorkflow.broadcast();
 
     // 7. إرسال إشعار داخلي في لوحة التحكم / التدقيق
     try {
@@ -672,12 +718,6 @@ router.post('/services/requests', async (req, res) => {
       console.warn('Could not insert audit log for service request:', auditErr);
     }
 
-    if (source === 'guest') {
-      const configured=await db.get("SELECT value FROM settings WHERE `key`='guest_request_access_days'");
-      const days=Number(configured?.value); const lifetime=Number.isInteger(days)&&days>=1&&days<=365?days:30;
-      const token=jwt.sign({type:'guest_request',request_no:requestNo,verification_code:verificationCode},CLIENT_JWT_SECRET,{algorithm:'HS256',expiresIn:lifetime*86400});
-      res.cookie('rawasi_guest_request',token,{httpOnly:true,secure:!['localhost','127.0.0.1','::1'].includes(req.hostname),sameSite:'lax',path:'/api/client-portal/services/requests',maxAge:lifetime*86400000});
-    }
     res.json({
       success: true,
       message: 'مرحباً بكم في رواسي عدن، استلمنا طلبكم وسيتم تحويله للمشرف لمراجعته والتواصل معكم.',
@@ -688,8 +728,8 @@ router.post('/services/requests', async (req, res) => {
         client_name: cleanClientName,
         phone: cleanPhone,
         source,
-        services_count: activeServices.length,
-        services: activeServices.map(s => s.title),
+        services_count: items.length,
+        services: items.map(item => item.custom || activeServices.find(service => service.id === item.serviceId).title),
         created_at: new Date().toISOString()
       }
     });
@@ -700,27 +740,82 @@ router.post('/services/requests', async (req, res) => {
   }
 });
 
-/**
- * GET /api/client-portal/services/requests/track
- * متابعة حالة الطلب للزائر باستخدام رقم الطلب ورمز التحقق
- */
+const guestCookie = 'rawasi_guest_request';
+const guestApiPath = '/api/client-portal/services/requests';
+const guestDigest = value => crypto.createHash('sha256').update(value).digest('hex');
+
+function guestCookieOptions(req) {
+  return { httpOnly:true, secure:!['localhost','127.0.0.1','::1'].includes(req.hostname), sameSite:'lax', path:guestApiPath };
+}
+
+function guestToken(req) {
+  const part=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith(guestCookie+'='));
+  const token=part?.slice(guestCookie.length+1);
+  return /^[a-f0-9]{64}$/.test(token||'') ? token : null;
+}
+
+async function savedGuestRequest(req) {
+  const token=guestToken(req);
+  if(!token)return null;
+  const row=await db.get(`SELECT sr.request_no,sr.verification_code,gs.verification_hash,gs.expires_at
+    FROM guest_request_sessions gs JOIN service_requests sr ON sr.id=gs.request_id
+    WHERE gs.token_hash=? AND gs.expires_at>? AND sr.source='guest'`,[guestDigest(token),Date.now()]);
+  return row?.verification_code && guestDigest(row.verification_code)===row.verification_hash ? row : null;
+}
+
+async function guestCredentials(req, input) {
+  const request_no=String(input?.request_no||'').trim(), verification_code=String(input?.verification_code||'').trim();
+  if(request_no || verification_code)return {request_no,verification_code};
+  return await savedGuestRequest(req) || {};
+}
+
 router.get('/services/requests/guest-session', async (req,res) => {
   res.set('Cache-Control','no-store');
   try {
-    const part=String(req.headers.cookie||'').split(';').map(v=>v.trim()).find(v=>v.startsWith('rawasi_guest_request='));
-    const token=part ? decodeURIComponent(part.slice('rawasi_guest_request='.length)) : '';
-    const data=jwt.verify(token,CLIENT_JWT_SECRET,{algorithms:['HS256']});
-    if(data.type!=='guest_request'||!data.request_no||!/^[a-f0-9]{28}$/.test(data.verification_code||'')) throw new Error('invalid');
-    const found=await db.get("SELECT id FROM service_requests WHERE request_no=? AND verification_code=? AND source='guest'",[data.request_no,data.verification_code]);
-    if(!found) throw new Error('invalid');
-    res.json({success:true,request_no:data.request_no,verification_code:data.verification_code,expires_at:new Date(data.exp*1000).toISOString()});
-  } catch {res.status(401).json({success:false,message:'انتهت جلسة متابعة الزائر أو لم تبدأ'});}
+    const saved=await savedGuestRequest(req);
+    if(!saved)return res.status(401).json({success:false,message:'لا يوجد طلب محفوظ على هذا الجهاز'});
+    res.json({success:true,request_no:saved.request_no,expires_at:new Date(saved.expires_at).toISOString()});
+  } catch {res.status(500).json({success:false,message:'تعذر تحميل الطلب المحفوظ'});}
 });
 
-router.get('/services/requests/track', async (req, res) => {
+router.post('/services/requests/guest-session', async (req,res) => {
+  res.set('Cache-Control','no-store');
+  const requestNo=String(req.body?.request_no||'').trim(), code=String(req.body?.verification_code||'').trim();
+  if(!requestNo || !/^[a-f0-9]{28}$/.test(code))return res.status(400).json({success:false,message:'أدخل رقم الطلب ورمز التحقق لحفظه'});
+  try {
+    const token=crypto.randomBytes(32).toString('hex'), oldToken=guestToken(req);
+    const saved=await db.transaction(async tx=>{
+      const request=await tx.get("SELECT id,request_no FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[requestNo,code]);
+      if(!request)throw requestWorkflow.error(404,'لم يتم العثور على طلب زائر يطابق البيانات');
+      const config=await tx.get("SELECT value FROM settings WHERE key='guest_request_access_days'");
+      const days=Number(config?.value);
+      const lifetime=(Number.isInteger(days)&&days>=1&&days<=365?days:90)*86400000;
+      const now=Date.now(), expires=now+lifetime;
+      await tx.run('DELETE FROM guest_request_sessions WHERE expires_at<=?',[now]);
+      if(oldToken)await tx.run('DELETE FROM guest_request_sessions WHERE token_hash=?',[guestDigest(oldToken)]);
+      await tx.run('INSERT INTO guest_request_sessions(token_hash,request_id,verification_hash,expires_at) VALUES (?,?,?,?)',
+        [guestDigest(token),request.id,guestDigest(code),expires]);
+      return {requestNo:request.request_no,expires,lifetime};
+    });
+    res.cookie(guestCookie,token,{...guestCookieOptions(req),maxAge:saved.lifetime});
+    res.status(201).json({success:true,request_no:saved.requestNo,expires_at:new Date(saved.expires).toISOString()});
+  } catch(err){res.status(err.statusCode||500).json({success:false,message:err.statusCode?err.message:'تعذر حفظ الطلب'});}
+});
+
+router.delete('/services/requests/guest-session', async (req,res) => {
   res.set('Cache-Control','no-store');
   try {
-    const { request_no, verification_code } = req.query;
+    const token=guestToken(req);
+    if(token)await db.run('DELETE FROM guest_request_sessions WHERE token_hash=?',[guestDigest(token)]);
+    res.clearCookie(guestCookie,guestCookieOptions(req));
+    res.json({success:true});
+  } catch {res.status(500).json({success:false,message:'تعذر إزالة الطلب المحفوظ'});}
+});
+
+async function trackGuestRequest(req, res) {
+  res.set('Cache-Control','no-store');
+  try {
+    const {request_no,verification_code}=await guestCredentials(req,req.method==='GET'?req.query:req.body);
     if (!request_no || !verification_code) {
       return res.status(400).json({
         success: false,
@@ -747,11 +842,12 @@ router.get('/services/requests/track', async (req, res) => {
     }
 
     const items = await db.query(`
-      SELECT service_title FROM service_request_items WHERE request_id = ?
+      SELECT id, service_title, quantity, custom_description FROM service_request_items WHERE request_id = ? ORDER BY id
     `, [request.id]);
     if (String(verification_code).length >= 28) {
-      request.quote = await db.get("SELECT id,version,details,duration,amount,currency,state FROM service_request_quotes WHERE request_id=? AND state IN ('sent','accepted') ORDER BY version DESC LIMIT 1",[request.id]);
+      request.quote = await db.get("SELECT id,version,details,duration,amount,currency,state,lines_json FROM service_request_quotes WHERE request_id=? AND state IN ('sent','accepted') ORDER BY version DESC LIMIT 1",[request.id]);
       request.messages = await db.query("SELECT actor_type,message,created_at FROM service_request_events WHERE request_id=? AND event_type IN ('request_received','message_to_client','message_from_client') ORDER BY id",[request.id]);
+      request.items = items;
     }
 
     res.json({
@@ -764,27 +860,35 @@ router.get('/services/requests/track', async (req, res) => {
   } catch (err) {
     res.status(500).json({ success: false, message: 'خطأ في جلب بيانات متابعة الطلب' });
   }
-});
+}
+router.get('/services/requests/track',trackGuestRequest);
+router.post('/services/requests/track',trackGuestRequest);
 
 router.post('/services/requests/guest-message', async (req,res) => {
-  const {request_no,verification_code}=req.body, message=String(req.body.message||'').trim();
-  if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !message || message.length>4000)return res.status(400).json({success:false,message:'أدخل رمز المتابعة والرسالة'});
+  const message=String(req.body?.message||'').trim();
   try {
-    const request=await db.get("SELECT id FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
-    if(!request)return res.status(404).json({success:false,message:'الطلب غير موجود'});
-    await db.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[request.id,'guest',null,'message_from_client',message]);
+    const {request_no,verification_code}=await guestCredentials(req,req.body);
+    if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !message || message.length>4000)
+      return res.status(400).json({success:false,message:'أدخل رمز المتابعة والرسالة'});
+    await db.transaction(async tx=>{
+      const request=await tx.get("SELECT id,request_no,status FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
+      if(!request)throw requestWorkflow.error(404,'الطلب غير موجود');
+      await requestWorkflow.customerMessage(tx,request,'guest',null,message,req.body.quantities);
+    });
+    requestWorkflow.broadcast();
     res.json({success:true});
-  }catch(err){res.status(500).json({success:false,message:'تعذر إرسال الرسالة'});}
+  }catch(err){res.status(err.statusCode||500).json({success:false,message:err.statusCode?err.message:'تعذر إرسال الرسالة'});}
 });
 
 router.post('/services/requests/guest-response', async (req,res) => {
-  const {request_no,verification_code,decision,quote_id}=req.body;
-  const note=String(req.body.note||'').trim();
-  if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !['accept','changes'].includes(decision) || (decision==='changes'&&!note) || note.length>4000)
-    return res.status(400).json({success:false,message:'بيانات الرد غير صالحة؛ للطلبات القديمة يرجى التواصل مع الإدارة'});
+  const {decision,quote_id}=req.body||{};
+  const note=String(req.body?.note||'').trim();
   try {
+    const {request_no,verification_code}=await guestCredentials(req,req.body);
+    if(!request_no || !/^[a-f0-9]{28}$/.test(String(verification_code||'')) || !['accept','changes'].includes(decision) || (decision==='changes'&&!note) || note.length>4000)
+    return res.status(400).json({success:false,message:'بيانات الرد غير صالحة؛ للطلبات القديمة يرجى التواصل مع الإدارة'});
     const result=await db.transaction(async tx=>{
-      const request=await tx.get("SELECT id,status FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
+      const request=await tx.get("SELECT id,request_no,status,assigned_to FROM service_requests WHERE UPPER(request_no)=UPPER(?) AND verification_code=? AND source='guest'",[String(request_no).trim(),verification_code]);
       if(!request)return {status:404,message:'الطلب غير موجود'};
       const quote=await tx.get("SELECT id FROM service_request_quotes WHERE request_id=? AND state='sent' ORDER BY version DESC LIMIT 1",[request.id]);
       if(request.status!=='quoted'||!quote||Number(quote.id)!==Number(quote_id))return {status:409,message:'العرض تغير أو تمت الإجابة عليه'};
@@ -792,8 +896,17 @@ router.post('/services/requests/guest-response', async (req,res) => {
       if(!updated.changes)return {status:409,message:'حالة الطلب تغيرت'};
       await tx.run('UPDATE service_request_quotes SET state=?,client_response=?,client_responded_at=CURRENT_TIMESTAMP WHERE id=?',[decision==='accept'?'accepted':'changes_requested',note,quote.id]);
       await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[request.id,'guest',null,decision==='accept'?'client_accepted':'client_changes',note]);
-      return {status:200};
+      if (decision === 'accept') {
+        const project = await convertAcceptedRequest(tx, request.id, { type: 'guest', id: null });
+        await requestWorkflow.notifyStaff(tx, request.id, [request.assigned_to], 'client_accepted',
+          `وافق الزائر على العرض للطلب ${request.request_no}، وأُنشئ المشروع ${project.projectCode}`);
+        return { status: 200, request_status: 'converted', project_code: project.projectCode };
+      }
+      await requestWorkflow.notifyStaff(tx, request.id, [request.assigned_to], 'client_changes',
+        `طلب الزائر تعديل العرض للطلب ${request.request_no}`);
+      return { status: 200, request_status: 'client_changes' };
     });
+    if(result.status===200)requestWorkflow.broadcast();
     res.status(result.status).json({success:result.status===200,...result});
   } catch(err){console.error('guest quote response',err);res.status(500).json({success:false,message:'تعذر تسجيل الرد'});}
 });
@@ -808,8 +921,9 @@ router.get('/my-service-requests', async (req, res) => {
   try {
     const requests = await db.query(`SELECT id,request_no,project_name,status,created_at,updated_at FROM service_requests WHERE client_user_id=? ORDER BY id DESC`,[req.clientUser.id]);
     for (const request of requests) {
-      request.quote = await db.get(`SELECT id,version,details,duration,amount,currency,state,client_response,approved_at FROM service_request_quotes WHERE request_id=? AND state IN ('sent','accepted') ORDER BY version DESC LIMIT 1`,[request.id]);
+      request.quote = await db.get(`SELECT id,version,details,duration,amount,currency,state,client_response,approved_at,lines_json FROM service_request_quotes WHERE request_id=? AND state IN ('sent','accepted') ORDER BY version DESC LIMIT 1`,[request.id]);
       request.messages = await db.query("SELECT actor_type,message,created_at FROM service_request_events WHERE request_id=? AND event_type IN ('request_received','message_to_client','message_from_client') ORDER BY id",[request.id]);
+      request.items = await db.query('SELECT id,service_title,quantity,custom_description FROM service_request_items WHERE request_id=? ORDER BY id',[request.id]);
     }
     res.json({success:true,requests});
   } catch(err) { console.error('client requests',err); res.status(500).json({success:false,message:'تعذر جلب الطلبات'}); }
@@ -819,10 +933,14 @@ router.post('/my-service-requests/:id/message', async (req,res) => {
   const id=Number(req.params.id), message=String(req.body.message||'').trim();
   if(!message || message.length>4000) return res.status(400).json({success:false,message:'أدخل رسالة لا تزيد عن 4000 حرف'});
   try {
-    if(!(await db.get('SELECT id FROM service_requests WHERE id=? AND client_user_id=?',[id,req.clientUser.id]))) return res.status(404).json({success:false,message:'الطلب غير موجود'});
-    await db.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'client',req.clientUser.id,'message_from_client',message]);
+    await db.transaction(async tx=>{
+      const request=await tx.get('SELECT id,request_no,status FROM service_requests WHERE id=? AND client_user_id=?',[id,req.clientUser.id]);
+      if(!request)throw requestWorkflow.error(404,'الطلب غير موجود');
+      await requestWorkflow.customerMessage(tx,request,'client',req.clientUser.id,message,req.body.quantities);
+    });
+    requestWorkflow.broadcast();
     res.json({success:true});
-  } catch(err) {res.status(500).json({success:false,message:'تعذر إرسال الرسالة'});}
+  } catch(err) {res.status(err.statusCode||500).json({success:false,message:err.statusCode?err.message:'تعذر إرسال الرسالة'});}
 });
 
 router.post('/my-service-requests/:id/response', async (req,res) => {
@@ -831,7 +949,7 @@ router.post('/my-service-requests/:id/response', async (req,res) => {
   try {
     const result=await db.transaction(async tx=>{
       const id=Number(req.params.id);
-      const request=await tx.get('SELECT id,status FROM service_requests WHERE id=? AND client_user_id=?',[id,req.clientUser.id]);
+      const request=await tx.get('SELECT id,request_no,status,assigned_to FROM service_requests WHERE id=? AND client_user_id=?',[id,req.clientUser.id]);
       if(!request) return {status:404,message:'الطلب غير موجود'};
       const quote=await tx.get("SELECT id FROM service_request_quotes WHERE request_id=? AND state='sent' ORDER BY version DESC LIMIT 1",[id]);
       if(request.status!=='quoted'||!quote||quote.id!==Number(req.body.quote_id)) return {status:409,message:'العرض تغير أو تمت الإجابة عليه'};
@@ -839,8 +957,10 @@ router.post('/my-service-requests/:id/response', async (req,res) => {
       if(!update.changes)return {status:409,message:'حالة الطلب تغيرت'};
       await tx.run('UPDATE service_request_quotes SET state=?,client_response=?,client_responded_at=CURRENT_TIMESTAMP WHERE id=?',[decision==='accept'?'accepted':'changes_requested',note,quote.id]);
       await tx.run('INSERT INTO service_request_events (request_id,actor_type,actor_id,event_type,message) VALUES (?,?,?,?,?)',[id,'client',req.clientUser.id,decision==='accept'?'client_accepted':'client_changes',note]);
+      await requestWorkflow.notifyStaff(tx,id,[request.assigned_to],decision==='accept'?'client_accepted':'client_changes',`تم تسجيل قرار العميل بشأن الطلب ${request.request_no}`);
       return {status:200};
     });
+    if(result.status===200)requestWorkflow.broadcast();
     res.status(result.status).json({success:result.status===200,...result});
   } catch(err) {console.error('client quote response',err);res.status(500).json({success:false,message:'تعذر تسجيل الرد'});}
 });
@@ -1017,7 +1137,7 @@ router.get('/projects', async (req, res) => {
         pc.duration_days,
         (SELECT COUNT(id) FROM bills WHERE project_id = p.id) AS bills_count
       FROM projects p
-      LEFT JOIN project_contracts pc ON pc.project_id = p.id
+      LEFT JOIN project_contracts pc ON pc.id = (SELECT MAX(id) FROM project_contracts WHERE project_id = p.id)
       WHERE p.client_id = ?
     `;
     const params = [clientId];
@@ -1088,7 +1208,7 @@ router.get('/projects/:id', async (req, res) => {
         pc.retention_pct,
         pc.notes AS contract_notes
       FROM projects p
-      LEFT JOIN project_contracts pc ON pc.project_id = p.id
+      LEFT JOIN project_contracts pc ON pc.id = (SELECT MAX(id) FROM project_contracts WHERE project_id = p.id)
       WHERE p.id = ? AND p.client_id = ?
     `, [projectId, clientId]);
 
@@ -1212,6 +1332,327 @@ router.get('/projects/:id', async (req, res) => {
   }
 });
 
+// استعلام لا يُسقط الصفحة كلها إن كان جدول/عمود اختياري غير موجود في قاعدة قديمة
+async function optionalQuery(sql, params, label) {
+  try {
+    return await db.query(sql, params);
+  } catch (err) {
+    console.error(`Client workspace ${label} query failed:`, err.message);
+    return [];
+  }
+}
+
+const round2 = n => Math.round((Number(n) || 0) * 100) / 100;
+
+// النسبة المخططة لمرحلة حسب التاريخ: 0 قبل البداية، 100 بعد النهاية، وخطية بينهما
+function plannedPctByDate(start, finish, today) {
+  const s = start ? Date.parse(start) : NaN;
+  const f = finish ? Date.parse(finish) : NaN;
+  if (Number.isNaN(s) || Number.isNaN(f) || f <= s) return null;
+  if (today <= s) return 0;
+  if (today >= f) return 100;
+  return Math.round(((today - s) / (f - s)) * 100);
+}
+
+router.post('/projects/:projectId/work-items/:itemId/accept-handover', async (req, res, next) => {
+  const { clientUser } = req;
+  if (clientUser.role !== 'owner') {
+    return res.status(403).json({ success: false, message: 'قبول استلام البند متاح لمالك حساب العميل فقط' });
+  }
+  const projectId = Number(req.params.projectId);
+  const itemId = Number(req.params.itemId);
+  if (![projectId, itemId].every(id => Number.isSafeInteger(id) && id > 0)) {
+    return res.status(400).json({ success: false, message: 'رقم المشروع أو البند غير صالح' });
+  }
+  try {
+    const item = await BoqProgress.confirmCompletion({ projectId, itemId, user: clientUser, acceptedByClient: true });
+    await logClientAudit(req, 'CLIENT_ACCEPT_WORK_ITEM', 'project_boq', item.id, { project_id: projectId });
+    return res.json({ success: true, status: BoqProgress.itemStatus(item), message: 'تم قبول استلام البند' });
+  } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ success: false, message: err.message });
+    return next(err);
+  }
+});
+
+/**
+ * GET /api/client-portal/projects/:id/workspace
+ * كل قسم يخضع لصلاحية العميل على المشروع، ولا تُرسل أي تكلفة داخلية أو ربح.
+ */
+router.get('/projects/:id/workspace', async (req, res) => {
+  try {
+    const projectId = parseInt(req.params.id, 10);
+    const clientId = req.clientUser.client_id;
+
+    if (!projectId || !req.clientUser.canAccessProject(projectId)) {
+      return res.status(403).json({ success: false, message: 'ليس لديك صلاحية للاطلاع على هذا المشروع' });
+    }
+
+    const project = await db.get(`
+      SELECT p.id, p.code, p.name, p.status, p.location, p.start_date, p.end_date,
+             p.contract_value, p.currency, p.progress_percentage
+      FROM projects p
+      WHERE p.id = ? AND p.client_id = ?
+    `, [projectId, clientId]);
+    if (!project) {
+      return res.status(404).json({ success: false, message: 'المشروع غير موجود أو لا يتبع حسابك' });
+    }
+
+    const perms = {};
+    ['can_view_progress', 'can_view_invoices', 'can_view_payments', 'can_view_reports',
+     'can_view_drawings', 'can_view_correspondence', 'can_approve_invoices', 'can_send_messages']
+      .forEach(name => { perms[name] = req.clientUser.hasPermission(projectId, name); });
+
+    if (!perms.can_view_progress) project.progress_percentage = null;
+
+    // العقد: وثيقة العميل نفسه (طرفاه، قيمته، مدته، شروط الدفع)
+    const contractRows = await optionalQuery(`
+      SELECT id, contract_no, title, first_party, second_party, contract_date, signing_date,
+             start_date, end_date, duration_days, contract_value, currency,
+             advance_payment_pct, advance_payment_amount, retention_pct,
+             penalty_per_day, max_penalty_pct, payment_terms, scope_of_work, status
+      FROM project_contracts WHERE project_id = ? ORDER BY id DESC LIMIT 1
+    `, [projectId], 'contract');
+    const contract = contractRows[0] || null;
+
+    // ---- المراحل: الأنشطة الرئيسية في هيكل تجزئة العمل (WBS) ----
+    let phases = null;
+    let progress = null;
+    if (perms.can_view_progress) {
+      const today = Date.now();
+      const wbs = await optionalQuery(`
+        SELECT id, wbs_code, name, weight, planned_start, planned_finish,
+               actual_start, actual_finish, percent_complete, status
+        FROM project_wbs_activities
+        WHERE project_id = ? AND parent_id IS NULL
+        ORDER BY wbs_code, id
+      `, [projectId], 'wbs');
+      phases = wbs.map(a => ({
+        id: a.id,
+        code: a.wbs_code,
+        name: a.name,
+        weight: Number(a.weight) || 0,
+        planned_start: a.planned_start,
+        planned_finish: a.planned_finish,
+        actual_start: a.actual_start,
+        actual_finish: a.actual_finish,
+        actual_pct: Math.round(Number(a.percent_complete) || 0),
+        planned_pct: plannedPctByDate(a.planned_start, a.planned_finish, today),
+        status: a.status
+      }));
+
+      // آخر تقرير أسبوعي يحمل المخطط والفعلي كما اعتمده المهندس، وإلا يُحسب من المراحل
+      const lastWeekly = (await optionalQuery(`
+        SELECT planned_progress_pct, actual_progress_pct, date_to
+        FROM project_weekly_reports WHERE project_id = ? ORDER BY date_to DESC, id DESC LIMIT 1
+      `, [projectId], 'weekly-progress'))[0];
+      const totalWeight = phases.reduce((s, p) => s + p.weight, 0);
+      const weighted = key => totalWeight > 0 && phases.every(p => p[key] !== null)
+        ? Math.round(phases.reduce((s, p) => s + p[key] * p.weight, 0) / totalWeight)
+        : null;
+      const actual = Math.round(Number(project.progress_percentage) || 0);
+      const planned = lastWeekly ? Math.round(Number(lastWeekly.planned_progress_pct) || 0) : weighted('planned_pct');
+      progress = {
+        actual_pct: actual,
+        planned_pct: planned,
+        variance_pct: planned === null ? null : actual - planned,
+        as_of: lastWeekly ? lastWeekly.date_to : null
+      };
+    }
+
+    // ---- بنود الأعمال: نسبة إنجاز وحالة كل بند (الكميات المعتمدة فقط؛ ما ينتظر الاعتماد لا يظهر للعميل) ----
+    let workItems = null;
+    if (perms.can_view_progress) {
+      const rows = await optionalQuery(`
+        SELECT id, item_no, description, category, unit, contract_qty, executed_qty, unit_rate, total_amount,
+               planned_start, planned_finish, hold_reason, completion_confirmed_at, last_progress_at
+        FROM project_boq WHERE project_id = ? ORDER BY id
+      `, [projectId], 'work-items');
+      const summary = BoqProgress.summarize(rows);
+      workItems = {
+        summary: { progress_pct: summary.progress_pct, items_count: summary.items_count, status_counts: summary.status_counts, categories: summary.categories },
+        items: rows.map(r => ({
+          id: r.id, item_no: r.item_no, description: r.description, category: r.category || 'أعمال عامة', unit: r.unit,
+          contract_qty: r.contract_qty, executed_qty: r.executed_qty,
+          progress_pct: BoqProgress.itemPct(r), status: BoqProgress.itemStatus(r),
+          can_accept_handover: req.clientUser.role === 'owner' && BoqProgress.itemStatus(r) === BoqProgress.STATUS.AWAITING_HANDOVER,
+          planned_start: r.planned_start, planned_finish: r.planned_finish,
+          hold_reason: r.hold_reason || null, last_update: r.last_progress_at || null
+        }))
+      };
+    }
+
+    // ---- المالية ----
+    const invoices = !perms.can_view_invoices ? null : await optionalQuery(`
+      SELECT id, bill_no, bill_type, date, gross_amount, deduction, advance_deduction,
+             retention_deduction, net_amount, paid_amount, remaining_amount,
+             payment_status, status, client_approval_status, client_approved_at, client_approval_notes
+      FROM bills
+      WHERE project_id = ? AND client_id = ? AND (status != 'cancelled' OR status IS NULL)
+      ORDER BY date DESC, id DESC
+    `, [projectId, clientId], 'invoices');
+
+    // ملفات المستخلص (PDF / Excel) المرفقة عند إصداره، مربوطة بالمستخلص برقمه داخل المشروع
+    if (invoices && invoices.length) {
+      const files = await optionalQuery(`
+        SELECT d.id, d.file_name, d.mime_type, d.size_bytes, pi.invoice_no
+        FROM supporting_documents d
+        JOIN project_invoices pi ON pi.id = d.entity_id AND d.entity_type = 'project_invoice'
+        WHERE pi.project_id = ?
+        ORDER BY d.id
+      `, [projectId], 'invoice-attachments');
+      invoices.forEach(b => {
+        b.attachments = files.filter(f => f.invoice_no === b.bill_no)
+          .map(({ id, file_name, mime_type, size_bytes }) => ({ id, file_name, mime_type, size_bytes }));
+      });
+    }
+
+    const payments = !perms.can_view_payments ? null : await optionalQuery(`
+      SELECT id, receipt_no, date, amount, currency, payment_method, bank_name, check_no, receipt_category, notes
+      FROM payments
+      WHERE project_id = ? AND client_id = ? AND type = 'قبض'
+        AND (status IN ('cleared', 'posted', 'approved') OR status IS NULL)
+      ORDER BY date DESC, id DESC
+    `, [projectId, clientId], 'payments');
+
+    // أوامر التغيير المعتمدة فقط، تُعرض مع المستخلصات لأنها تغيّر قيمة العقد
+    const changeOrders = !perms.can_view_invoices ? null : await optionalQuery(`
+      SELECT id, change_no, title, type, request_date, approval_date, amount, time_extension_days, status
+      FROM project_change_orders
+      WHERE project_id = ? AND status IN ('معتمد', 'approved')
+      ORDER BY request_date DESC, id DESC
+    `, [projectId], 'change-orders');
+
+    const contractValue = Number(project.contract_value) || Number(contract?.contract_value) || 0;
+    const changeTotal = (changeOrders || []).reduce((sum, order) => {
+      if (order.type === 'تمديد زمني فقط') return sum;
+      const value = Number(order.amount) || 0;
+      return sum + (['إلغاء أو تخفيض بند','حذف واستبعاد'].includes(order.type) ? -Math.abs(value) : value);
+    }, 0);
+    const finance = {
+      contract_value: round2(contractValue),
+      change_orders_total: changeOrders ? round2(changeTotal) : null,
+      revised_contract_value: changeOrders ? round2(contractValue + changeTotal) : null,
+      invoiced: invoices ? round2(invoices.filter(b => require('../services/invoiceContractLimit').isApproved(b.status)).reduce((s, b) => s + (Number(b.net_amount) || 0), 0)) : null,
+      paid: payments ? round2(payments.reduce((s, p) => s + (Number(p.amount) || 0), 0)) : null
+    };
+    finance.due = finance.invoiced !== null && finance.paid !== null ? round2(Math.max(0, finance.invoiced - finance.paid)) : null;
+    finance.remaining_contract = finance.paid !== null ? round2(Math.max(0, (finance.revised_contract_value ?? contractValue) - finance.paid)) : null;
+    finance.invoiced_pct = finance.invoiced !== null && contractValue > 0 ? Math.round((finance.invoiced / contractValue) * 100) : null;
+    finance.paid_pct = finance.paid !== null && contractValue > 0 ? Math.round((finance.paid / contractValue) * 100) : null;
+
+    // ---- المستندات ----
+    const drawings = !perms.can_view_drawings ? null : await optionalQuery(`
+      SELECT id, drawing_no, title, category, revision, scale, status, approval_date, file_name,
+             (SELECT MAX(sd.id) FROM supporting_documents sd WHERE sd.entity_type = 'drawing' AND sd.entity_id = project_drawings.id) AS pdf_doc_id
+      FROM project_drawings
+      WHERE project_id = ? AND (status IN ('معتمد', 'معتمد بملاحظات', 'approved') OR status IS NULL)
+      ORDER BY category, id DESC
+    `, [projectId], 'drawings');
+
+    // جدول الكميات التعاقدي: كميات وأسعار العقد مع المالك (وليست تكلفة الشركة)
+    const boq = !perms.can_view_drawings ? null : await optionalQuery(`
+      SELECT id, item_no, description, category, unit, contract_qty, executed_qty, unit_rate, total_amount, status
+      FROM project_boq WHERE project_id = ? ORDER BY id
+    `, [projectId], 'boq');
+
+    const handovers = !perms.can_view_reports ? null : await optionalQuery(`
+      SELECT id, minute_no, type, location_axis, inspection_date, inspector_name, status, punch_list, recommendations
+      FROM project_handover_minutes WHERE project_id = ? ORDER BY inspection_date DESC, id DESC
+    `, [projectId], 'handovers');
+
+    // ---- التقارير ----
+    const dailyReports = !perms.can_view_reports ? null : await optionalQuery(`
+      SELECT id, report_no, date, weather, temperature, manpower_count, work_performed, equipment_summary,
+             materials_received, safety_notes, delays_obstacles, site_engineer, daily_progress_pct, next_day_plan
+      FROM project_daily_reports
+      WHERE project_id = ? AND (status IN ('approved', 'معتمد') OR status IS NULL)
+      ORDER BY date DESC, id DESC LIMIT 60
+    `, [projectId], 'daily-reports');
+
+    const weeklyReports = !perms.can_view_reports ? null : await optionalQuery(`
+      SELECT id, report_no, week_no, date_from, date_to, planned_progress_pct, actual_progress_pct,
+             achievements_summary, next_week_plan, critical_issues, delayed_works, prepared_by, approved_by
+      FROM project_weekly_reports
+      WHERE project_id = ?
+      ORDER BY date_to DESC, id DESC LIMIT 60
+    `, [projectId], 'weekly-reports');
+
+    // صور الموقع لكل تقرير يومي (أرقام الصور فقط؛ الصورة نفسها تُطلب من مسار مستقل)
+    if (dailyReports && dailyReports.length) {
+      const photos = await optionalQuery(`
+        SELECT d.id, d.entity_id, d.file_name FROM supporting_documents d
+        JOIN project_daily_reports r ON r.id = d.entity_id
+        WHERE d.entity_type = 'daily_report' AND r.project_id = ? AND d.mime_type LIKE 'image/%'
+        ORDER BY d.id
+      `, [projectId], 'site-photos');
+      dailyReports.forEach(r => { r.photos = photos.filter(p => p.entity_id === r.id).map(p => ({ id: p.id, file_name: p.file_name })); });
+    }
+
+    // ---- المراسلات: الخطابات الرسمية مع المالك + رسائل العميل من التطبيق ----
+    const letters = !perms.can_view_correspondence ? null : await optionalQuery(`
+      SELECT id, ref_no, direction, subject, date, priority, summary_body, required_action,
+             response_status, sender, recipient, attachment_name
+      FROM project_correspondence
+      WHERE project_id = ? AND direction LIKE '%المالك%'
+      ORDER BY date DESC, id DESC
+    `, [projectId], 'correspondence');
+
+    const messages = await optionalQuery(`
+      SELECT id, subject, body, priority, status, reply_body, replied_at, created_at
+      FROM client_messages
+      WHERE client_user_id = ? AND project_id = ?
+      ORDER BY id DESC LIMIT 50
+    `, [req.clientUser.id, projectId], 'messages');
+
+    // ---- آخر التحديثات: خط زمني موحّد من الأقسام المسموحة فقط ----
+    const updates = [];
+    (weeklyReports || []).slice(0, 3).forEach(r => updates.push({ type: 'weekly_report', date: r.date_to, title: `تم رفع التقرير الأسبوعي ${r.report_no || ''}`.trim(), ref_id: r.id }));
+    (invoices || []).slice(0, 3).forEach(b => updates.push({ type: 'invoice', date: b.client_approved_at || b.date, title: b.client_approval_status === 'approved' ? `اعتماد المستخلص ${b.bill_no}` : `صدور المستخلص ${b.bill_no}`, ref_id: b.id }));
+    (payments || []).slice(0, 3).forEach(p => updates.push({ type: 'payment', date: p.date, title: `استلام دفعة ${p.receipt_no || ''}`.trim(), amount: p.amount, ref_id: p.id }));
+    if (perms.can_view_progress) {
+      const history = await optionalQuery(`
+        SELECT id, new_percentage, COALESCE(date, created_at) AS date
+        FROM project_progress_history WHERE project_id = ? ORDER BY COALESCE(date, created_at) DESC, id DESC LIMIT 3
+      `, [projectId], 'progress-history');
+      history.forEach(h => updates.push({ type: 'progress', date: h.date, title: `تحديث نسبة الإنجاز إلى ${Math.round(Number(h.new_percentage) || 0)}%`, ref_id: h.id }));
+    }
+    updates.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+
+    const office = (contract || invoices?.length || boq?.length) ? Object.fromEntries((await db.query(`
+      SELECT key, value FROM settings WHERE key IN ('company_name', 'address', 'phone1', 'phone2', 'email')
+    `)).map(row => [row.key, row.value])) : null;
+    const countBy = (rows, key) => (rows || []).reduce((acc, r) => { const k = r[key] || 'أخرى'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});
+
+    res.json({
+      success: true,
+      project,
+      permissions: perms,
+      progress,
+      phases,
+      work_items: workItems,
+      finance,
+      contract,
+      office,
+      invoices,
+      payments,
+      change_orders: changeOrders,
+      documents: {
+        contract,
+        drawings,
+        drawing_categories: drawings ? countBy(drawings, 'category') : null,
+        boq,
+        handovers
+      },
+      reports: { daily: dailyReports, weekly: weeklyReports },
+      correspondence: { letters, messages },
+      updates: updates.slice(0, 6)
+    });
+  } catch (err) {
+    console.error('Project Workspace Error:', err);
+    res.status(500).json({ success: false, message: 'حدث خطأ في تحميل بيانات المشروع' });
+  }
+});
+
 /**
  * GET /api/client-portal/invoices
  * سجل المستخلصات الخاص بالعميل
@@ -1275,6 +1716,157 @@ router.get('/invoices', async (req, res) => {
   } catch (err) {
     console.error('Client Invoices Error:', err);
     res.status(500).json({ success: false, message: 'حدث خطأ في جلب سجل المستخلصات' });
+  }
+});
+
+/**
+ * GET /api/client-portal/daily-reports/:id/photos/:docId
+ * صورة من صور الموقع لتقرير يومي معتمد في مشروع يتبع العميل وله صلاحية عرض التقارير
+ */
+router.get('/daily-reports/:id/photos/:docId', async (req, res) => {
+  try {
+    const report = await db.get(`
+      SELECT r.id, r.project_id FROM project_daily_reports r
+      JOIN projects p ON p.id = r.project_id
+      WHERE r.id = ? AND p.client_id = ? AND (r.status IN ('approved', 'معتمد') OR r.status IS NULL)
+    `, [parseInt(req.params.id, 10), req.clientUser.client_id]);
+    if (!report || !req.clientUser.hasPermission(report.project_id, 'can_view_reports')) {
+      return res.status(404).json({ success: false, message: 'الصورة غير موجودة' });
+    }
+    const doc = await db.get(`SELECT * FROM supporting_documents WHERE id = ? AND entity_type = 'daily_report' AND entity_id = ?`, [parseInt(req.params.docId, 10), report.id]);
+    if (!doc || !String(doc.mime_type).startsWith('image/')) return res.status(404).json({ success: false, message: 'الصورة غير موجودة' });
+    res.set('Content-Type', doc.mime_type);
+    res.set('Content-Disposition', "inline; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    console.error('Client site photo error:', err);
+    res.status(500).json({ success: false, message: 'تعذر عرض الصورة' });
+  }
+});
+
+/**
+ * GET /api/client-portal/drawings/:id/file
+ * ملف PDF لمخطط معتمد في مشروع يتبع العميل وله صلاحية عرض المخططات
+ */
+router.get('/drawings/:id/file', async (req, res) => {
+  try {
+    const drawing = await db.get(`
+      SELECT d.id, d.project_id, d.drawing_no FROM project_drawings d
+      JOIN projects p ON p.id = d.project_id
+      WHERE d.id = ? AND p.client_id = ? AND (d.status IN ('معتمد', 'معتمد بملاحظات', 'approved') OR d.status IS NULL)
+    `, [parseInt(req.params.id, 10), req.clientUser.client_id]);
+    if (!drawing || !req.clientUser.hasPermission(drawing.project_id, 'can_view_drawings')) {
+      return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    }
+    const doc = await db.get("SELECT * FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ? ORDER BY id DESC LIMIT 1", [drawing.id]);
+    if (!doc) return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    await logClientAudit(req, 'CLIENT_DOWNLOAD_DRAWING', 'project_drawings', drawing.id, { file: doc.file_name });
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    console.error('Client drawing file error:', err);
+    res.status(500).json({ success: false, message: 'تعذر تنزيل الملف' });
+  }
+});
+
+function invoiceWorkLine(value) {
+  const item = value && typeof value === 'object' ? value : {};
+  const text = key => typeof item[key] === 'string' ? item[key] : '';
+  const number = key => {
+    const n = item[key];
+    return (typeof n === 'number' || (typeof n === 'string' && n.trim())) && Number.isFinite(Number(n))
+      ? Number(n) : null;
+  };
+  const line = {
+    item_no: text('item_no'), description: text('description'), unit: text('unit'),
+    contract_qty: number('contract_qty'), previous_qty: number('previous_qty'),
+    current_qty: number('current_qty'), cumulative_qty: number('cumulative_qty'),
+    unit_rate: number('unit_rate'), current_amount: number('current_amount'),
+    cumulative_amount: number('cumulative_amount'), completion_pct: number('completion_pct')
+  };
+  const checks = [];
+  if (!line.item_no || !line.description || Object.values(line).some(v => v === null)) checks.push('بيانات ناقصة');
+  const { previous_qty: prev, current_qty: current, cumulative_qty: cumulative, unit_rate: rate,
+    current_amount: amount, cumulative_amount: cumulativeAmount } = line;
+  if ([prev, current, cumulative].every(v => v !== null) && Math.abs(prev + current - cumulative) > 0.00001) {
+    checks.push('فرق في الكمية التراكمية');
+  }
+  if ([current, rate, amount].every(v => v !== null) && Math.abs(current * rate - amount) > 0.01) {
+    checks.push('فرق في قيمة الأعمال الحالية');
+  }
+  if ([cumulative, rate, cumulativeAmount].every(v => v !== null) && Math.abs(cumulative * rate - cumulativeAmount) > 0.01) {
+    checks.push('فرق في القيمة التراكمية');
+  }
+  if (line.contract_qty > 0 && cumulative !== null && line.completion_pct !== null
+    && Math.abs(Math.min(100, Math.round(cumulative * 100 / line.contract_qty)) - line.completion_pct) > 1) {
+    checks.push('فرق في نسبة الإنجاز');
+  }
+  return { ...line, checks };
+}
+
+router.get('/invoices/:id/work-items', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const client = req.clientUser;
+    if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ success: false, message: 'رقم المستخلص غير صالح' });
+    const bill = await db.get(`SELECT b.bill_no, b.project_id, b.gross_amount, p.currency
+      FROM bills b JOIN projects p ON p.id = b.project_id AND p.client_id = b.client_id
+      WHERE b.id = ? AND b.client_id = ? AND COALESCE(b.status, '') NOT IN ('cancelled', 'ملغي', 'ملغى')`, [id, client.client_id]);
+    if (!bill || !client.canAccessProject(bill.project_id) || !client.hasPermission(bill.project_id, 'can_view_invoices')) {
+      return res.status(404).json({ success: false, message: 'المستخلص غير موجود' });
+    }
+    const matches = await db.query(`SELECT period_from, period_to, items_json FROM project_invoices
+      WHERE project_id = ? AND invoice_no = ? AND (client_id IS NULL OR client_id = ?)
+        AND COALESCE(status, '') NOT IN ('cancelled', 'ملغي', 'ملغى') LIMIT 2`,
+    [bill.project_id, bill.bill_no, client.client_id]);
+    if (matches.length > 1) return res.status(409).json({ success: false, message: 'يوجد أكثر من مستخلص بهذا الرقم في المشروع' });
+    const source = matches[0];
+    let saved = [];
+    if (source?.items_json) {
+      try { saved = JSON.parse(source.items_json); } catch { saved = null; }
+      if (!Array.isArray(saved)) return res.status(409).json({ success: false, message: 'تعذر قراءة بنود المستخلص المحفوظة' });
+    }
+    const items = saved.map(invoiceWorkLine);
+    const total = items.length && items.every(item => item.current_amount !== null)
+      ? items.reduce((sum, item) => sum + item.current_amount, 0) : null;
+    return res.set('Cache-Control', 'no-store').json({
+      success: true, period_from: source?.period_from || null, period_to: source?.period_to || null,
+      currency: bill.currency, items, items_total: total,
+      total_matches: total === null || bill.gross_amount == null ? null : Math.abs(total - Number(bill.gross_amount)) <= 0.01
+    });
+  } catch (err) { return next(err); }
+});
+
+/**
+ * GET /api/client-portal/invoices/:id/attachments/:docId
+ * تنزيل ملف المستخلص المرفق (PDF / Excel) لمستخلص يتبع العميل وله صلاحية عرض المستخلصات
+ */
+router.get('/invoices/:id/attachments/:docId', async (req, res) => {
+  try {
+    const bill = await db.get('SELECT id, bill_no, project_id FROM bills WHERE id = ? AND client_id = ?', [parseInt(req.params.id, 10), req.clientUser.client_id]);
+    if (!bill || !req.clientUser.hasPermission(bill.project_id, 'can_view_invoices')) {
+      return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    }
+    const doc = await db.get(`
+      SELECT d.* FROM supporting_documents d
+      JOIN project_invoices pi ON pi.id = d.entity_id AND d.entity_type = 'project_invoice'
+      WHERE d.id = ? AND pi.project_id = ? AND pi.invoice_no = ?
+    `, [parseInt(req.params.docId, 10), bill.project_id, bill.bill_no]);
+    if (!doc) return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    await logClientAudit(req, 'CLIENT_DOWNLOAD_INVOICE_FILE', 'bills', bill.id, { file: doc.file_name });
+    res.set('Content-Type', doc.mime_type);
+    res.set('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    console.error('Client invoice attachment error:', err);
+    res.status(500).json({ success: false, message: 'تعذر تنزيل الملف' });
   }
 });
 

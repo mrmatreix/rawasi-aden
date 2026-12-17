@@ -20,10 +20,39 @@ const ProjectHub = {
   },
 
   calcPurchaseTotal() {
-    const qty = Number(document.getElementById('projPurQty')?.value || 1);
-    const price = Number(document.getElementById('projPurPrice')?.value || 0);
-    const totalEl = document.getElementById('projPurTotal');
-    if (totalEl) totalEl.value = qty * price;
+    const items = this.purchaseItems();
+    const cents = items.reduce((sum, item) => sum + Math.round(Number(item.quantity) * Number(item.unit_price) * 100), 0);
+    const paid = document.getElementById('projPurPaid');
+    document.getElementById('projPurTotal').value = (cents / 100).toFixed(2);
+    paid.max = cents / 100;
+    document.getElementById('projPurStatus').value = !Number(paid.value) ? 'غير مدفوع'
+      : Number(paid.value) >= cents / 100 ? 'مدفوع بالكامل' : 'مدفوع جزئياً';
+  },
+
+  purchaseItems() {
+    return Array.from(document.querySelectorAll('#projPurItems [data-purchase-item]'), row =>
+      Object.fromEntries(Array.from(row.querySelectorAll('input'), input => [input.name, input.value])));
+  },
+
+  addPurchaseItem() {
+    const list = document.getElementById('projPurItems');
+    if (list.children.length >= 100) return App.showToast('الحد الأقصى 100 صنف', 'error');
+    list.insertAdjacentHTML('beforeend', `<fieldset data-purchase-item class="form-group">
+      <label>وصف الصنف <input name="description" class="form-control" maxlength="500" required></label>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:10px;align-items:end">
+        <label>الكمية <input type="number" name="quantity" class="form-control" step="any" min="0" value="1" required></label>
+        <label>الوحدة <input name="unit" class="form-control" maxlength="80" placeholder="كيس / طن"></label>
+        <label>سعر الوحدة <input type="number" name="unit_price" class="form-control" step="any" min="0" required></label>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="ProjectHub.removePurchaseItem(this)">حذف الصنف</button>
+      </div>
+    </fieldset>`);
+    this.calcPurchaseTotal();
+  },
+
+  removePurchaseItem(button) {
+    if (document.getElementById('projPurItems').children.length < 2) return;
+    button.closest('[data-purchase-item]').remove();
+    this.calcPurchaseTotal();
   },
 
   calcLaborTotal() {
@@ -144,7 +173,6 @@ const ProjectHub = {
       if (json.success && json.data) {
         this.data = json.data;
         this.renderHeaderAndKPIs();
-        this.updateTabCounters();
         this.switchTab(this.activeTab);
         // تأكيد وإنشاء مجلد المشروع الفعلي على القرص فور فتح المشروع وجلب مساره
         await this.syncProjectFolder();
@@ -194,54 +222,16 @@ const ProjectHub = {
     if (kpiProgress) kpiProgress.innerHTML = `${project.progress_percentage || 0}%`;
   },
 
-  updateTabCounters() {
-    if (!this.data) return;
-    const { drawings, boq, quotations, changeOrders, purchases, labor, invoices, dailyReports, weeklyReports, handovers, correspondence, settlement } = this.data;
-
-    this.setCountBadge('cnt_drawings', drawings?.length || 0);
-    this.setCountBadge('cnt_boq', boq?.length || 0);
-    this.setCountBadge('cnt_quotations', quotations?.length || 0);
-    this.setCountBadge('cnt_change_orders', changeOrders?.length || 0);
-    this.setCountBadge('cnt_purchases', purchases?.length || 0);
-    this.setCountBadge('cnt_labor', labor?.length || 0);
-    this.setCountBadge('cnt_invoices', invoices?.length || 0);
-    this.setCountBadge('cnt_daily', dailyReports?.length || 0);
-    this.setCountBadge('cnt_weekly', weeklyReports?.length || 0);
-    this.setCountBadge('cnt_handovers', handovers?.length || 0);
-    this.setCountBadge('cnt_correspondence', correspondence?.length || 0);
-    this.setCountBadge('cnt_settlement', settlement ? '1' : '0');
-    if (this.folderInfo && this.folderInfo.filesCount !== undefined) {
-      this.setCountBadge('cnt_project_files', this.folderInfo.filesCount);
-    }
-    let quoCount = 0;
-    if (this.integratedQuotationData && this.integratedQuotationData.items) {
-      quoCount = this.integratedQuotationData.items.length;
-    } else if (quotations && quotations.length > 0 && quotations[0].items_json) {
-      try {
-        const parsed = JSON.parse(quotations[0].items_json);
-        quoCount = Array.isArray(parsed) ? parsed.length : (boq?.length || 1);
-      } catch (e) {
-        quoCount = boq?.length || 1;
-      }
-    } else {
-      quoCount = boq?.length || 1;
-    }
-    this.setCountBadge('cnt_integrated_quotation', quoCount);
-  },
-
-  setCountBadge(elementId, count) {
-    const el = document.getElementById(elementId);
-    if (el) el.innerText = count;
-  },
-
   switchTab(tabId) {
     this.activeTab = tabId;
     if (typeof Sidebar !== 'undefined' && App.activeView === 'projectHub') Sidebar.sync('projectHub', tabId);
 
     // تحديث أزرار التبويبات
-    document.querySelectorAll('.hub-tab-btn').forEach(btn => btn.classList.remove('active'));
-    const activeBtn = document.getElementById(`hubTabBtn_${tabId}`);
-    if (activeBtn) activeBtn.classList.add('active');
+    document.querySelectorAll('.hub-tab-btn').forEach(button => {
+      const active = button.id === `hubTabBtn_${tabId}`;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
 
     // إخفاء كافة لوحات المحتوى وإظهار اللوحة المحددة
     document.querySelectorAll('.hub-pane-view').forEach(p => p.style.display = 'none');
@@ -515,7 +505,9 @@ const ProjectHub = {
           <td><strong>${d.drawing_no}</strong></td>
           <td>
             <strong>${d.title}</strong>
-            ${d.file_name ? `<div style="font-size: 0.72rem; color: var(--accent-blue);">📁 ${d.file_name}</div>` : ''}
+            ${d.pdf_doc_id
+              ? `<div style="font-size: 0.72rem;"><a href="#" onclick="ProjectHub.openDrawingPdf(${d.id}); return false;" style="color: var(--accent-blue);" title="فتح ملف المخطط PDF">📕 ${this.boqEsc(d.file_name || 'ملف المخطط.pdf')}</a></div>`
+              : (d.file_name ? `<div style="font-size: 0.72rem; color: var(--accent-blue);">📁 ${this.boqEsc(d.file_name)}</div>` : '')}
           </td>
           <td><span class="badge badge-income" style="background: rgba(56,189,248,0.15); color: var(--accent-blue);">${d.category}</span></td>
           <td>${d.scale || '1:100'} | <strong style="color:var(--text-gold)">${d.revision || 'Rev 0'}</strong></td>
@@ -526,6 +518,7 @@ const ProjectHub = {
           <td><span class="drawing-badge-status ${statusClass}">${d.status}</span></td>
           <td>
             <div style="display: flex; gap: 4px;">
+              ${d.pdf_doc_id ? `<button class="btn btn-secondary btn-sm" onclick="ProjectHub.openDrawingPdf(${d.id})" title="فتح ملف PDF">📕</button>` : ''}
               <button class="btn btn-secondary btn-sm" onclick="ProjectHub.editDrawing(${d.id})" title="تعديل">✏️</button>
               <button class="btn btn-danger btn-sm" onclick="ProjectHub.deleteDrawing(${d.id})" title="حذف">🗑️</button>
             </div>
@@ -539,7 +532,46 @@ const ProjectHub = {
     document.getElementById('dwgModalForm').reset();
     document.getElementById('dwgModalId').value = '';
     document.getElementById('dwgModalDate').value = new Date().toISOString().split('T')[0];
+    this.setDrawingPdfInfo(null);
     App.openModal('drawingModal');
+  },
+
+  // ملف المخطط PDF: يُعرض اسم الملف الحالي ويمكن استبداله أو حذفه
+  setDrawingPdfInfo(drawing) {
+    const input = document.getElementById('dwgModalPdf');
+    const info = document.getElementById('dwgModalPdfInfo');
+    if (input) input.value = '';
+    if (!info) return;
+    this._dwgRemovePdf = false;
+    info.innerHTML = drawing && drawing.pdf_doc_id
+      ? `📕 الملف الحالي: <a href="#" onclick="ProjectHub.openDrawingPdf(${drawing.id}); return false;">${this.boqEsc(drawing.file_name || 'ملف المخطط.pdf')}</a>
+         — <a href="#" style="color: var(--accent-red);" onclick="ProjectHub.markDrawingPdfRemoved(); return false;">إزالة الملف</a>`
+      : 'لا يوجد ملف PDF مرفق بعد.';
+  },
+
+  markDrawingPdfRemoved() {
+    this._dwgRemovePdf = true;
+    const info = document.getElementById('dwgModalPdfInfo');
+    if (info) info.innerHTML = '<span style="color: var(--accent-red);">سيُزال ملف PDF عند الحفظ.</span>';
+  },
+
+  onDrawingPdfChange() {
+    const input = document.getElementById('dwgModalPdf');
+    const info = document.getElementById('dwgModalPdfInfo');
+    const f = input && input.files && input.files[0];
+    if (!f || !info) return;
+    const bad = f.name.split('.').pop().toLowerCase() !== 'pdf' || f.size > 10 * 1024 * 1024;
+    info.innerHTML = `<span style="color:${bad ? 'var(--accent-red)' : 'inherit'}">📕 ${this.boqEsc(f.name)} — ${(f.size / 1024).toFixed(0)} KB${bad ? ' (يجب أن يكون PDF حتى 10 ميجابايت)' : ' — سيُحفظ مع المخطط'}</span>`;
+    const nameInput = document.getElementById('dwgModalFileName');
+    if (nameInput && !nameInput.value) nameInput.value = f.name;
+  },
+
+  // يفتح المخطط في عارض PDF الخاص بالمتصفح في تبويب جديد (الجلسة في كوكي فلا حاجة لتمرير رمز)
+  openDrawingPdf(id) {
+    const url = `/api/project-hub/${this.currentProjectId}/drawings/${id}/file`;
+    const win = window.open(url, '_blank');
+    if (win) win.opener = null;
+    else window.location.assign(url + '?download=1');
   },
 
   editDrawing(id) {
@@ -558,6 +590,7 @@ const ProjectHub = {
     document.getElementById('dwgModalEngineer').value = d.engineer_name || '';
     document.getElementById('dwgModalFileName').value = d.file_name || '';
     document.getElementById('dwgModalNotes').value = d.notes || '';
+    this.setDrawingPdfInfo(d);
 
     App.openModal('drawingModal');
   },
@@ -578,8 +611,16 @@ const ProjectHub = {
       file_name: document.getElementById('dwgModalFileName').value,
       notes: document.getElementById('dwgModalNotes').value
     };
+    try {
+      const [pdf] = await this.readIpcFiles(document.getElementById('dwgModalPdf'), ['pdf']);
+      if (pdf) payload.pdf = pdf;
+      else if (id && this._dwgRemovePdf) payload.remove_pdf = true;
+    } catch (err) {
+      App.showToast(err.message, 'error');
+      return;
+    }
 
-    const url = id 
+    const url = id
       ? `/api/project-hub/${this.currentProjectId}/drawings/${id}`
       : `/api/project-hub/${this.currentProjectId}/drawings`;
     const method = id ? 'PUT' : 'POST';
@@ -640,7 +681,11 @@ const ProjectHub = {
       if (b.category) categoriesSet.add(b.category);
     });
 
-    const progressPct = totalContractVal > 0 ? Math.min(100, Math.round((totalExecutedVal / totalContractVal) * 100)) : 0;
+    // النسبة من الخادم: موزونة بقيمة البنود، والبند المتجاوز لكميته يُحسب 100% فقط
+    const progressPct = this.data.boqSummary && this.data.boqSummary.progress_pct !== null && this.data.boqSummary.progress_pct !== undefined
+      ? this.data.boqSummary.progress_pct
+      : (totalContractVal > 0 ? Math.min(100, Math.round((totalExecutedVal / totalContractVal) * 100)) : 0);
+    this.renderBoqPending();
 
     // تحديث بطاقات الـ KPIs العلوية
     const kpiContract = document.getElementById('boqKpiContractVal');
@@ -696,7 +741,9 @@ const ProjectHub = {
       if (status) {
         if (status === 'overbilled') {
           if (!((Number(b.executed_qty) || 0) > (Number(b.contract_qty) || 0) && (Number(b.contract_qty) || 0) > 0)) return false;
-        } else if (b.status !== status) {
+        } else if (status === 'pending') {
+          if (!(Number(b.pending_qty) || 0)) return false;
+        } else if ((b.work_status || b.status) !== status) {
           return false;
         }
       }
@@ -750,8 +797,9 @@ const ProjectHub = {
           <td>
             <div style="display: flex; align-items: center; gap: 6px;">
               <strong style="color: var(--accent-green);">${App.formatNumber(eQty)}</strong>
-              <button class="btn btn-secondary btn-xs" style="border-radius: 4px;" onclick="ProjectHub.openQuickProgressModal(${b.id})" title="تحديث كمية الإنجاز المنفذة بالموقع">⚡</button>
+              <button class="btn btn-secondary btn-xs" style="border-radius: 4px;" onclick="ProjectHub.openQuickProgressModal(${b.id})" title="تسجيل كمية منفذة وإرسالها للاعتماد">⚡</button>
             </div>
+            ${Number(b.pending_qty) ? `<div style="font-size: 0.7rem; color: var(--color-info, #38bdf8); margin-top: 2px;" title="كمية مسجلة لم يعتمدها مدير المشروع بعد">⏳ ${Number(b.pending_qty) > 0 ? '+' : ''}${App.formatNumber(b.pending_qty)} بانتظار الاعتماد</div>` : ''}
           </td>
           <td>${remainingHtml}</td>
           <td>${App.formatNumber(rate)} <small>${curr}</small></td>
@@ -764,9 +812,13 @@ const ProjectHub = {
               </div>
               <span style="font-size: 0.72rem; font-weight: 700; ${isOverbilled ? 'color: var(--accent-red);' : ''}">${progress}%</span>
             </div>
+            ${this.boqStatusBadge(b)}
           </td>
           <td>
-            <div style="display: flex; gap: 4px;">
+            <div style="display: flex; gap: 4px; flex-wrap: wrap;">
+              ${b.work_status === 'بانتظار الاستلام' ? `<button class="btn btn-success btn-sm" onclick="ProjectHub.confirmBoqCompletion(${b.id})" title="تأكيد استلام البند ليصبح مكتملاً">✅</button>` : ''}
+              <button class="btn btn-secondary btn-sm" onclick="ProjectHub.toggleBoqHold(${b.id})" title="${b.hold_reason ? 'استئناف العمل في البند' : 'إيقاف البند مع ذكر السبب'}">${b.hold_reason ? '▶️' : '⏸️'}</button>
+              <button class="btn btn-secondary btn-sm" onclick="ProjectHub.showBoqHistory(${b.id})" title="سجل الكميات والاعتمادات">📜</button>
               <button class="btn btn-secondary btn-sm" onclick="ProjectHub.editBoqItem(${b.id})" title="تعديل مواصفات البند">✏️</button>
               <button class="btn btn-danger btn-sm" onclick="ProjectHub.deleteBoqItem(${b.id})" title="حذف البند">🗑️</button>
             </div>
@@ -798,8 +850,13 @@ const ProjectHub = {
     document.getElementById('quickBoqContractQty').value = `${App.formatNumber(b.contract_qty)} ${b.unit}`;
     document.getElementById('quickBoqUnitRate').value = `${App.formatNumber(b.unit_rate)} ${this.data.project.currency || 'ر.ي'}`;
 
+    // الإدخال = إجمالي المنفذ حتى اليوم كما قاسه المهندس (المعتمد + ما ينتظر الاعتماد)، والخادم يحسب الفرق
     const executedInput = document.getElementById('quickBoqExecutedQty');
-    executedInput.value = b.executed_qty || 0;
+    executedInput.value = Math.round(((Number(b.executed_qty) || 0) + (Number(b.pending_qty) || 0)) * 100) / 100;
+    const dateInput = document.getElementById('quickBoqEntryDate');
+    if (dateInput) { dateInput.value = new Date().toISOString().slice(0, 10); dateInput.max = dateInput.value; }
+    const notesInput = document.getElementById('quickBoqNotes');
+    if (notesInput) notesInput.value = '';
     this.onQuickProgressQtyChange();
 
     App.openModal('boqQuickProgressModal');
@@ -813,11 +870,15 @@ const ProjectHub = {
 
     const val = Number(document.getElementById('quickBoqExecutedQty').value) || 0;
     const contractVal = Number(b.contract_qty) || 0;
+    notice.style.display = val > contractVal && contractVal > 0 ? 'block' : 'none';
 
-    if (val > contractVal && contractVal > 0) {
-      notice.style.display = 'block';
-    } else {
-      notice.style.display = 'none';
+    const hint = document.getElementById('quickBoqDeltaHint');
+    if (hint) {
+      const base = (Number(b.executed_qty) || 0) + (Number(b.pending_qty) || 0);
+      const delta = Math.round((val - base) * 100) / 100;
+      hint.textContent = delta === 0
+        ? `المعتمد حالياً ${App.formatNumber(b.executed_qty || 0)} ${b.unit}${Number(b.pending_qty) ? ` و${App.formatNumber(b.pending_qty)} بانتظار الاعتماد` : ''}. غيّر الإجمالي لتسجيل كمية جديدة.`
+        : `سيُرسل للاعتماد: ${delta > 0 ? '+' : ''}${App.formatNumber(delta)} ${b.unit}`;
     }
   },
 
@@ -830,18 +891,142 @@ const ProjectHub = {
       const res = await fetch(`/api/project-hub/${this.currentProjectId}/boq/quick-progress/${id}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ executed_qty: executedQty })
+        body: JSON.stringify({
+          executed_qty: executedQty,
+          entry_date: document.getElementById('quickBoqEntryDate')?.value || undefined,
+          notes: document.getElementById('quickBoqNotes')?.value || undefined
+        })
       });
       const json = await res.json();
       if (json.success) {
-        App.showToast('تم تحديث كمية الإنجاز المنفذة بالموقع بنجاح ⚡', 'success');
+        App.showToast(json.message || 'تم تسجيل الكمية بانتظار الاعتماد', 'success');
         App.closeModal('boqQuickProgressModal');
         await this.loadProjectData();
       } else {
-        App.showToast(json.message || 'فشل في تحديث الإنجاز', 'error');
+        App.showToast(json.message || 'فشل في تسجيل الكمية', 'error');
       }
     } catch (err) {
       App.showToast('حدث خطأ أثناء حفظ كمية الإنجاز', 'error');
+    }
+  },
+
+  // =========================================================================
+  // نسبة الإنجاز وحالة العمل لكل بند: الاعتماد، الإيقاف، تأكيد الاستلام، السجل
+  // =========================================================================
+  boqEsc(v) {
+    return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  },
+
+  boqStatusBadge(b) {
+    const s = b.work_status || b.status || '';
+    const colors = {
+      'مكتمل': ['rgba(16,185,129,0.15)', 'var(--accent-green)'],
+      'جاري التنفيذ': ['rgba(212,175,55,0.15)', 'var(--text-gold)'],
+      'بانتظار الاستلام': ['rgba(56,189,248,0.15)', 'var(--color-info, #38bdf8)'],
+      'متأخر': ['rgba(239,68,68,0.15)', 'var(--accent-red)'],
+      'متوقف': ['rgba(239,68,68,0.15)', 'var(--accent-red)'],
+      'لم يبدأ': ['rgba(255,255,255,0.06)', 'var(--text-secondary)']
+    };
+    const [bg, fg] = colors[s] || colors['لم يبدأ'];
+    const title = s === 'متوقف' && b.hold_reason ? ` title="${this.boqEsc(b.hold_reason)}"` : '';
+    return `<span class="badge" style="margin-top:4px; display:inline-block; background:${bg}; color:${fg}; font-size:0.68rem;"${title}>${this.boqEsc(s)}</span>`;
+  },
+
+  renderBoqPending() {
+    const box = document.getElementById('boqPendingPanel');
+    if (!box) return;
+    const pending = this.data?.boqPending || [];
+    if (!pending.length) { box.innerHTML = ''; return; }
+    const canApprove = typeof Auth === 'undefined' || !Auth.hasPermission || Auth.hasPermission('projects:approve');
+    box.innerHTML = `
+      <div style="border: 1px solid rgba(56,189,248,0.35); background: rgba(56,189,248,0.06); border-radius: var(--radius-md); padding: 12px 14px; margin-bottom: 14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 8px;">
+          <strong style="color: var(--color-info, #38bdf8);">⏳ كميات منفذة بانتظار الاعتماد (${pending.length})</strong>
+          <small style="color: var(--text-secondary);">لا تتغير نسبة أي بند أو المشروع قبل الاعتماد</small>
+        </div>
+        <div class="table-responsive"><table class="custom-table"><thead><tr>
+          <th>البند</th><th>الكمية</th><th>تاريخ القياس</th><th>أدخلها</th><th>ملاحظات</th><th style="width:150px;">القرار</th>
+        </tr></thead><tbody>
+          ${pending.map(p => `<tr>
+            <td><strong style="color: var(--text-gold);">${this.boqEsc(p.item_no)}</strong> <span style="font-size:0.78rem;">${this.boqEsc(p.description)}</span></td>
+            <td style="direction:ltr; text-align:right;"><strong style="color:${Number(p.quantity) < 0 ? 'var(--accent-red)' : 'var(--accent-green)'};">${Number(p.quantity) > 0 ? '+' : ''}${App.formatNumber(p.quantity)}</strong> ${this.boqEsc(p.unit)}</td>
+            <td>${this.boqEsc(p.entry_date)}</td>
+            <td>${this.boqEsc(p.entered_by_name || '—')}</td>
+            <td style="font-size:0.78rem;">${this.boqEsc(p.notes || '')}</td>
+            <td>${canApprove ? `<div style="display:flex; gap:4px;">
+              <button class="btn btn-success btn-sm" onclick="ProjectHub.reviewBoqEntry(${p.id}, 'approved')">اعتماد</button>
+              <button class="btn btn-danger btn-sm" onclick="ProjectHub.reviewBoqEntry(${p.id}, 'rejected')">رفض</button>
+            </div>` : '<small style="color: var(--text-secondary);">يعتمدها مدير المشروع</small>'}</td>
+          </tr>`).join('')}
+        </tbody></table></div>
+      </div>`;
+  },
+
+  async boqPost(path, body) {
+    const res = await fetch(`/api/project-hub/${this.currentProjectId}/boq/${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
+    });
+    const json = await res.json().catch(() => ({ success: false, message: 'رد غير متوقع من الخادم' }));
+    App.showToast(json.message || (json.success ? 'تم' : 'تعذر تنفيذ العملية'), json.success ? 'success' : 'error');
+    if (json.success) await this.loadProjectData();
+    return json;
+  },
+
+  async reviewBoqEntry(entryId, decision) {
+    let notes = '';
+    if (decision === 'rejected') {
+      notes = (window.prompt('سبب رفض الكمية (يصل للمهندس):') || '').trim();
+      if (!notes) { App.showToast('الرفض يحتاج سبباً', 'error'); return; }
+    } else if (window.UIDialog && !(await UIDialog.confirm('اعتماد هذه الكمية سيحدّث نسبة البند ونسبة المشروع ويظهرها للعميل. متابعة؟'))) {
+      return;
+    }
+    await this.boqPost(`progress/${entryId}/approve`, { decision, notes });
+  },
+
+  async toggleBoqHold(id) {
+    const b = (this.data?.boq || []).find(item => item.id == id);
+    if (!b) return;
+    if (b.hold_reason) {
+      if (window.UIDialog && !(await UIDialog.confirm(`استئناف العمل في البند ${b.item_no}؟`))) return;
+      await this.boqPost(`${id}/hold`, { reason: '' });
+      return;
+    }
+    const reason = (window.prompt(`سبب إيقاف البند ${b.item_no} (يظهر للعميل):`) || '').trim();
+    if (!reason) return;
+    await this.boqPost(`${id}/hold`, { reason });
+  },
+
+  async confirmBoqCompletion(id) {
+    const b = (this.data?.boq || []).find(item => item.id == id);
+    if (!b) return;
+    const minutes = this.data?.handovers || [];
+    let minuteId = null;
+    if (minutes.length) {
+      const list = minutes.slice(0, 15).map(m => `${m.id}: ${m.minute_no} - ${m.type}`).join('\n');
+      const pick = window.prompt(`رقم محضر الاستلام المرتبط (اختياري، اتركه فارغاً لعدم الربط):\n${list}`);
+      if (pick === null) return;
+      minuteId = pick.trim() ? Number(pick.trim()) : null;
+    } else if (window.UIDialog && !(await UIDialog.confirm(`تأكيد استلام البند ${b.item_no} ليصبح مكتملاً؟`))) {
+      return;
+    }
+    await this.boqPost(`${id}/approve-completion`, { handover_minute_id: minuteId });
+  },
+
+  async showBoqHistory(id) {
+    const b = (this.data?.boq || []).find(item => item.id == id);
+    try {
+      const res = await fetch(`/api/project-hub/${this.currentProjectId}/boq/${id}/progress-history`);
+      const json = await res.json();
+      if (!json.success) throw new Error(json.message);
+      const statusText = { pending: '⏳ بانتظار الاعتماد', approved: '✅ معتمدة', rejected: '❌ مرفوضة' };
+      const sourceText = { site: 'قياس الموقع', baseline: 'رصيد سابق', import: 'استيراد Excel', initial: 'عند الإضافة' };
+      const lines = (json.data || []).map(e =>
+        `${e.entry_date} | ${Number(e.quantity) > 0 ? '+' : ''}${e.quantity} | ${statusText[e.status] || e.status} | ${sourceText[e.source] || e.source} | أدخلها: ${e.entered_by_name || '—'}${e.reviewed_by_name ? ` | راجعها: ${e.reviewed_by_name}` : ''}${e.review_notes ? ` | ${e.review_notes}` : ''}${e.notes ? ` | ${e.notes}` : ''}`);
+      const text = lines.length ? lines.join('\n') : 'لا توجد حركات مسجلة لهذا البند بعد.';
+      if (window.UIDialog && UIDialog.alert) await UIDialog.alert(text, { title: `سجل كميات البند ${b ? b.item_no : ''}` });
+      else alert(text);
+    } catch (err) {
+      App.showToast(err.message || 'تعذر تحميل سجل البند', 'error');
     }
   },
 
@@ -1150,6 +1335,7 @@ const ProjectHub = {
 
   // 2. تصدير جدول الكميات الحالي إلى ملف Excel رسمي
   async exportBoqToExcel() {
+    if (typeof Auth !== 'undefined' && !Auth.hasPermission('projects:export')) return App.showToast('⛔ لا تملك صلاحية تصدير بيانات المشاريع', 'error');
     try {
       try { await window.loadXlsx(); } catch (_) { /* يُستخدم تصدير الخادم بديلاً */ }
       if (!this.currentProjectId) {
@@ -1277,16 +1463,8 @@ const ProjectHub = {
   // أداة تنزيل الملفات الثنائية والتقارير بأمان مع توكن المصادقة (Authenticated Blob Downloader)
   async downloadBlobFile(url, filename) {
     try {
-      const token = (window.Auth && window.Auth.token)
-        || sessionStorage.getItem('rawasi_token')
-        || localStorage.getItem('rawasi_token');
-
-      const headers = {};
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-
-      const res = await fetch(url, { headers });
+      // الجلسة في كوكي HttpOnly يرسله المتصفح تلقائياً مع الطلب
+      const res = await fetch(url, { credentials: 'same-origin' });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
         throw new Error(json.message || `خطأ استجابة من الخادم (${res.status})`);
@@ -1306,22 +1484,14 @@ const ProjectHub = {
       App.showToast('تم تنزيل الملف بنجاح 🎉', 'success');
     } catch (err) {
       console.error('Download blob error:', err);
-      // تجربة الرابط المباشر مع بارامتر التوكن كحل احتياطي أخير
-      const token = (window.Auth && window.Auth.token)
-        || sessionStorage.getItem('rawasi_token')
-        || localStorage.getItem('rawasi_token');
-      if (token) {
-        const sep = url.includes('?') ? '&' : '?';
-        window.open(`${url}${sep}token=${encodeURIComponent(token)}`, '_blank');
-      } else {
-        App.showToast(err.message || 'تعذر تنزيل الملف، يرجى تسجيل الدخول', 'error');
-      }
+      App.showToast(err.message || 'تعذر تنزيل الملف، يرجى تسجيل الدخول', 'error');
     }
   },
 
   async openNewBoqModal() {
     document.getElementById('boqModalForm').reset();
     document.getElementById('boqModalId').value = '';
+    const execNew = document.getElementById('boqModalExecutedQty'); execNew.disabled = false;
     const nextNo = `${(this.data?.boq?.length || 0) + 1}.01`;
     document.getElementById('boqModalNo').value = nextNo;
     await ProjectSetup.boqReferences();
@@ -1340,9 +1510,13 @@ const ProjectHub = {
     categorySelect.value = b.category;
     document.getElementById('boqModalUnit').value = b.unit;
     document.getElementById('boqModalContractQty').value = b.contract_qty;
-    document.getElementById('boqModalExecutedQty').value = b.executed_qty;
+    // الكمية المنفذة للبند القائم تُسجَّل من زر ⚡ وتمر بالاعتماد، لا من نموذج التعديل
+    const execInput = document.getElementById('boqModalExecutedQty');
+    execInput.value = b.executed_qty;
+    execInput.disabled = true;
     document.getElementById('boqModalRate').value = b.unit_rate;
-    document.getElementById('boqModalStatus').value = b.status || 'جاري التنفيذ';
+    document.getElementById('boqModalPlannedStart').value = b.planned_start || '';
+    document.getElementById('boqModalPlannedFinish').value = b.planned_finish || '';
     document.getElementById('boqModalNotes').value = b.notes || '';
     await ProjectSetup.boqReferences(b.work_item_id);
 
@@ -1363,9 +1537,10 @@ const ProjectHub = {
       category: document.getElementById('boqModalCategory').value,
       unit: document.getElementById('boqModalUnit').value,
       contract_qty: document.getElementById('boqModalContractQty').value,
-      executed_qty: document.getElementById('boqModalExecutedQty').value,
+      ...(id ? {} : { executed_qty: document.getElementById('boqModalExecutedQty').value }),
       unit_rate: document.getElementById('boqModalRate').value,
-      status: document.getElementById('boqModalStatus').value,
+      planned_start: document.getElementById('boqModalPlannedStart').value || null,
+      planned_finish: document.getElementById('boqModalPlannedFinish').value || null,
       notes: document.getElementById('boqModalNotes').value
     };
 
@@ -1736,12 +1911,15 @@ const ProjectHub = {
     tbody.innerHTML = purchases.map(p => {
       totalVal += Number(p.total_amount) || 0;
       totalPaid += Number(p.paid_amount) || 0;
+      const items = p.items_json ? JSON.parse(p.items_json) : [{ description: p.item_description, quantity: p.quantity, unit: p.unit }];
+      const attachments = JSON.parse(p.attachments_json || '[]');
       return `
         <tr>
-          <td><strong>${p.invoice_no || '-'}</strong></td>
-          <td>${p.date}</td>
-          <td><strong>${p.supplier_full_name || p.supplier_name || 'مورد عام'}</strong></td>
-          <td>${p.item_description} (${p.quantity} ${p.unit || ''})</td>
+          <td><strong>${this.boqEsc(p.invoice_no || '-')}</strong></td>
+          <td>${this.boqEsc(p.date)}</td>
+          <td><strong>${this.boqEsc(p.supplier_full_name || p.supplier_name || 'مورد عام')}</strong></td>
+          <td>${items.map(i => `<div>${this.boqEsc(i.description)} (${App.formatNumber(i.quantity)} ${this.boqEsc(i.unit || '')})${i.total_amount == null ? '' : ` — ${App.formatNumber(i.total_amount)}`}</div>`).join('')}
+            ${attachments.map(file => `<div><a href="/api/project-hub/${Number(this.currentProjectId)}/purchases/${Number(p.id)}/attachments/${Number(file.id)}" download>${this.boqEsc(file.name)}</a></div>`).join('')}</td>
           <td style="font-weight: 700;">${App.formatNumber(p.total_amount)} <small>${curr}</small></td>
           <td style="color: var(--accent-green); font-weight: 700;">${App.formatNumber(p.paid_amount)} <small>${curr}</small></td>
           <td><span class="drawing-badge-status ${p.payment_status === 'مدفوع' ? 'approved' : 'pending'}">${p.payment_status}</span></td>
@@ -1761,6 +1939,8 @@ const ProjectHub = {
 
   openNewPurchaseModal() {
     document.getElementById('projPurModalForm').reset();
+    document.getElementById('projPurItems').replaceChildren();
+    this.addPurchaseItem();
     document.getElementById('projPurDate').value = new Date().toISOString().split('T')[0];
 
     // ملء الموردين
@@ -1769,7 +1949,7 @@ const ProjectHub = {
       fetch('/api/suppliers').then(r => r.json()).then(res => {
         if (res.success) {
           select.innerHTML = `<option value="">اختر المورد...</option>` +
-            res.data.map(s => `<option value="${s.id}">${s.name}</option>`).join('');
+            res.data.map(s => `<option value="${Number(s.id)}">${this.boqEsc(s.supplier_name || s.name || s.company_name || '')}</option>`).join('');
         }
       });
     }
@@ -1777,35 +1957,41 @@ const ProjectHub = {
   },
 
   async submitProjectPurchaseForm(e) {
-    if (e) e.preventDefault();
-    const payload = {
-      invoice_no: document.getElementById('projPurInvoiceNo').value,
-      supplier_id: document.getElementById('projPurSupplier').value,
-      item_description: document.getElementById('projPurDesc').value,
-      quantity: document.getElementById('projPurQty').value,
-      unit: document.getElementById('projPurUnit').value,
-      unit_price: document.getElementById('projPurPrice').value,
-      total_amount: document.getElementById('projPurTotal').value,
-      paid_amount: document.getElementById('projPurPaid').value,
-      payment_status: document.getElementById('projPurStatus').value,
-      payment_method: document.getElementById('projPurMethod').value,
-      date: document.getElementById('projPurDate').value,
-      notes: document.getElementById('projPurNotes').value
-    };
+    e.preventDefault();
+    const form = e.currentTarget || document.getElementById('projPurModalForm');
+    const button = form.querySelector('[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const payload = {
+        invoice_no: document.getElementById('projPurInvoiceNo').value,
+        supplier_id: document.getElementById('projPurSupplier').value,
+        items: this.purchaseItems(),
+        attachments: await this.readIpcFiles(document.getElementById('projPurFiles'), ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'docx', 'xlsx']),
+        paid_amount: document.getElementById('projPurPaid').value,
+        payment_method: document.getElementById('projPurMethod').value,
+        date: document.getElementById('projPurDate').value,
+        notes: document.getElementById('projPurNotes').value
+      };
 
-    const res = await fetch(`/api/project-hub/${this.currentProjectId}/purchases`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
-    const json = await res.json();
+      const res = await fetch(`/api/project-hub/${this.currentProjectId}/purchases`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const json = await res.json();
 
-    if (json.success) {
-      App.showToast('تم تسجيل فاتورة المشتريات وتحديث تكلفة المشروع', 'success');
-      App.closeModal('projectPurchaseModal');
-      await this.loadProjectData();
-    } else {
-      App.showToast(json.message || 'فشل في حفظ الفاتورة', 'error');
+      if (json.success) {
+        App.showToast('تم تسجيل فاتورة المشتريات وتحديث تكلفة المشروع', 'success');
+        App.closeModal('projectPurchaseModal');
+        await this.loadProjectData();
+      } else {
+        App.showToast(json.message || 'فشل في حفظ الفاتورة', 'error');
+      }
+    } catch (err) {
+      App.showToast(err.message || 'فشل في حفظ الفاتورة', 'error');
+    } finally {
+      button.disabled = false;
     }
   },
 
@@ -1925,7 +2111,7 @@ const ProjectHub = {
     let totalDeductions = 0;
     let totalNet = 0;
 
-    invoices.forEach(i => {
+    invoices.filter(i => i.approved_work).forEach(i => {
       const g = Number(i.current_gross_amount) || 0;
       const n = Number(i.net_amount) || 0;
       const d = (Number(i.advance_deduction) || 0) + (Number(i.retention_deduction) || 0) + (Number(i.other_deductions) || 0) + (Number(i.tax_wht_amount) || 0);
@@ -2252,6 +2438,13 @@ const ProjectHub = {
     };
 
     try {
+      payload.attachments = await this.readIpcFiles(document.getElementById('ipcModalFiles'));
+    } catch (err) {
+      App.showToast(err.message, 'error');
+      return;
+    }
+
+    try {
       const res = await fetch(`/api/project-hub/${this.currentProjectId}/invoices`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -2260,8 +2453,11 @@ const ProjectHub = {
       const json = await res.json();
 
       if (json.success) {
-        App.showToast('تم إصدار واعتماد شهادة المستخلص بنجاح ومزامنة جدول الكميات 📑', 'success');
+        const attached = json.data?.attachments?.length || 0;
+        App.showToast(`تم إصدار واعتماد شهادة المستخلص بنجاح${attached ? ` مع ${attached} ملف مرفق` : ''} 📑`, 'success');
         App.closeModal('newIpcModal');
+        const filesInput = document.getElementById('ipcModalFiles');
+        if (filesInput) { filesInput.value = ''; this.onIpcFilesChange(); }
         await this.loadProjectData();
       } else {
         App.showToast(json.message || 'فشل في حفظ المستخلص', 'error');
@@ -2269,6 +2465,84 @@ const ProjectHub = {
     } catch (err) {
       console.error('Error submitting IPC:', err);
       App.showToast('حدث خطأ أثناء حفظ المستخلص', 'error');
+    }
+  },
+
+  // =========================================================================
+  // ملف المستخلص المرفق (PDF / Excel / صورة)
+  // =========================================================================
+  IPC_FILE_TYPES: ['pdf', 'xlsx', 'png', 'jpg', 'jpeg'],
+
+  onIpcFilesChange() {
+    const input = document.getElementById('ipcModalFiles');
+    const list = document.getElementById('ipcModalFilesList');
+    if (!input || !list) return;
+    const files = [...(input.files || [])];
+    list.innerHTML = files.map(f => {
+      const ext = f.name.split('.').pop().toLowerCase();
+      const bad = !this.IPC_FILE_TYPES.includes(ext) || f.size > 10 * 1024 * 1024;
+      return `<div style="color:${bad ? 'var(--accent-red)' : 'inherit'}">${ext === 'pdf' ? '📕' : ext === 'xlsx' ? '📗' : '🖼️'} ${this.boqEsc(f.name)} — ${(f.size / 1024).toFixed(0)} KB${bad ? ' (نوع أو حجم غير مسموح)' : ''}</div>`;
+    }).join('');
+  },
+
+  async readIpcFiles(input, allowed = this.IPC_FILE_TYPES) {
+    const files = [...(input?.files || [])];
+    if (files.length > 10) throw new Error('الحد الأقصى 10 ملفات');
+    const out = [];
+    for (const f of files) {
+      const ext = f.name.split('.').pop().toLowerCase();
+      if (!allowed.includes(ext)) throw new Error(`نوع الملف غير مسموح: ${f.name} (المسموح: ${allowed.join('، ')})`);
+      if (f.size > 10 * 1024 * 1024) throw new Error(`الملف أكبر من 10 ميجابايت: ${f.name}`);
+      const base64 = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+        reader.onerror = () => reject(new Error(`تعذر قراءة الملف: ${f.name}`));
+        reader.readAsDataURL(f);
+      });
+      out.push({ name: f.name, content_base64: base64 });
+    }
+    return out;
+  },
+
+  renderIpcAttachments(inv) {
+    const box = document.getElementById('ipcDetailsAttachments');
+    if (!box) return;
+    const files = inv.attachments || [];
+    const icon = f => /pdf/.test(f.mime_type) ? '📕' : /sheet/.test(f.mime_type) ? '📗' : '🖼️';
+    box.innerHTML = `
+      <div style="border: 1px solid var(--border-light); border-radius: var(--radius-sm); padding: 10px 12px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 6px;">
+          <strong style="color: var(--text-gold);">📎 ملفات المستخلص المرفقة (${files.length})</strong>
+          <label class="btn btn-secondary btn-sm" style="cursor:pointer; margin:0;">+ إرفاق ملف
+            <input type="file" multiple accept=".pdf,.xlsx,.png,.jpg,.jpeg" style="display:none" onchange="ProjectHub.addIpcAttachment(${inv.id}, this)">
+          </label>
+        </div>
+        ${files.length ? files.map(f => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding: 4px 0; border-top: 1px dashed var(--border-light);">
+            <span>${icon(f)} ${this.boqEsc(f.file_name)} <small style="color: var(--text-secondary);">${(Number(f.size_bytes) / 1024).toFixed(0)} KB</small></span>
+            <button type="button" class="btn btn-secondary btn-xs" onclick="ProjectHub.downloadIpcAttachment(${inv.id}, ${f.id}, this)" data-name="${this.boqEsc(f.file_name)}">⬇️ تنزيل</button>
+          </div>`).join('') : '<small style="color: var(--text-secondary);">لا توجد ملفات مرفقة. أرفق النسخة الموقعة PDF أو كشف الحصر Excel ليظهر للعميل مع المستخلص.</small>'}
+      </div>`;
+  },
+
+  downloadIpcAttachment(invoiceId, docId, btn) {
+    this.downloadBlobFile(`/api/project-hub/${this.currentProjectId}/invoices/${invoiceId}/attachments/${docId}`, btn?.dataset?.name || 'مستخلص');
+  },
+
+  async addIpcAttachment(invoiceId, input) {
+    try {
+      const attachments = await this.readIpcFiles(input);
+      if (!attachments.length) return;
+      const res = await fetch(`/api/project-hub/${this.currentProjectId}/invoices/${invoiceId}/attachments`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attachments })
+      });
+      const json = await res.json();
+      App.showToast(json.message || (json.success ? 'تم الإرفاق' : 'تعذر الإرفاق'), json.success ? 'success' : 'error');
+      if (json.success) this.renderIpcAttachments({ id: invoiceId, attachments: json.data });
+    } catch (err) {
+      App.showToast(err.message || 'تعذر إرفاق الملف', 'error');
+    } finally {
+      input.value = '';
     }
   },
 
@@ -2292,6 +2566,7 @@ const ProjectHub = {
 
       document.getElementById('ipcDetailsPrintBtn').dataset.id = inv.id;
       document.getElementById('ipcDetailsExcelBtn').dataset.id = inv.id;
+      this.renderIpcAttachments(inv);
 
       let itemsHtml = '';
       if (items.length > 0) {
@@ -2453,15 +2728,49 @@ const ProjectHub = {
           <div><strong>المواد الموردة:</strong> ${r.materials_received || 'لا توجد توريدات اليوم'}</div>
           <div><strong>السلامة والجودة:</strong> ${r.safety_notes || 'مطابق لمعايير السلامة'}</div>
           <div><strong>المهندس المشرف:</strong> <strong style="color:var(--text-gold)">${r.site_engineer || 'م. الموقع'}</strong></div>
+          ${r.daily_progress_pct !== null && r.daily_progress_pct !== undefined ? `<div><strong>نسبة التقدم اليومية:</strong> <strong style="color:var(--accent-green)">${this.boqEsc(r.daily_progress_pct)}%</strong></div>` : ''}
+          ${r.delays_obstacles ? `<div><strong>الملاحظات والعوائق:</strong> <span style="color:var(--accent-red)">${this.boqEsc(r.delays_obstacles)}</span></div>` : ''}
         </div>
+        ${r.next_day_plan ? `<div style="margin-top:10px; font-size:0.82rem;"><strong style="color:var(--text-gold)">📋 خطة العمل لليوم التالي:</strong> ${this.boqEsc(r.next_day_plan)}</div>` : ''}
+        ${(r.site_photos || []).length ? `<div style="margin-top:10px;">
+          <strong style="font-size:0.82rem;">📷 صور الموقع (${r.site_photos.length}):</strong>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:6px;">
+            ${r.site_photos.map(p => `<a href="/api/project-hub/${this.currentProjectId}/daily-reports/${r.id}/photos/${p.id}" target="_blank" rel="noopener" title="${this.boqEsc(p.file_name)}">
+              <img src="/api/project-hub/${this.currentProjectId}/daily-reports/${r.id}/photos/${p.id}" alt="${this.boqEsc(p.file_name)}" loading="lazy" style="width:96px; height:72px; object-fit:cover; border-radius:8px; border:1px solid var(--border-light);">
+            </a>`).join('')}
+          </div></div>` : ''}
       </div>
     `).join('');
+  },
+
+  onDailyPhotosChange() {
+    const input = document.getElementById('dailyModalPhotos');
+    const box = document.getElementById('dailyModalPhotosPreview');
+    if (!input || !box) return;
+    box.innerHTML = [...(input.files || [])].map(f => {
+      const ok = /^image\/(png|jpeg|webp)$/.test(f.type) && f.size <= 10 * 1024 * 1024;
+      return ok
+        ? `<img src="${URL.createObjectURL(f)}" alt="" style="width:72px; height:54px; object-fit:cover; border-radius:6px; border:1px solid var(--border-light);">`
+        : `<span style="color:var(--accent-red); font-size:0.75rem;">${this.boqEsc(f.name)} (غير مسموح)</span>`;
+    }).join('');
+  },
+
+  // الأعمال المتأخرة = بنود جدول الكميات بحالة "متأخر" (نهايتها المخططة مضت ولم تكتمل)
+  fillWeeklyDelayedWorks() {
+    const late = (this.data?.boq || []).filter(b => b.work_status === 'متأخر');
+    const box = document.getElementById('weeklyModalDelayed');
+    if (!box) return;
+    box.value = late.length
+      ? late.map(b => `${b.item_no} ${b.description}: منجز ${b.progress_pct}% وكان مخططاً انتهاؤه ${b.planned_finish || '—'}`).join('\n')
+      : 'لا توجد بنود متأخرة عن الجدول.';
   },
 
   openNewDailyReportModal() {
     document.getElementById('dailyReportModalForm').reset();
     document.getElementById('dailyModalNo').value = `DR-${new Date().getFullYear()}-${String((this.data?.dailyReports?.length || 0) + 1).padStart(3, '0')}`;
     document.getElementById('dailyModalDate').value = new Date().toISOString().split('T')[0];
+    const preview = document.getElementById('dailyModalPhotosPreview');
+    if (preview) preview.innerHTML = '';
     App.openModal('dailyReportModal');
   },
 
@@ -2478,8 +2787,16 @@ const ProjectHub = {
       safety_notes: document.getElementById('dailyModalSafety').value,
       delays_obstacles: document.getElementById('dailyModalDelays').value,
       site_engineer: document.getElementById('dailyModalEngineer').value,
-      notes: document.getElementById('dailyModalNotes').value
+      notes: document.getElementById('dailyModalNotes').value,
+      daily_progress_pct: document.getElementById('dailyModalProgress')?.value || null,
+      next_day_plan: document.getElementById('dailyModalNextPlan')?.value || null
     };
+    try {
+      payload.site_photos = await this.readIpcFiles(document.getElementById('dailyModalPhotos'), ['png', 'jpg', 'jpeg', 'webp']);
+    } catch (err) {
+      App.showToast(err.message, 'error');
+      return;
+    }
 
     const res = await fetch(`/api/project-hub/${this.currentProjectId}/daily-reports`, {
       method: 'POST',
@@ -2542,6 +2859,11 @@ const ProjectHub = {
           </div>
         </div>
 
+        ${w.delayed_works ? `<div style="margin-bottom: 10px;">
+          <h5 style="color: var(--accent-red); margin-bottom: 4px; font-size: 0.88rem;">⏰ الأعمال المتأخرة:</h5>
+          <div style="background: var(--bg-sunken, rgba(0,0,0,0.25)); padding: 10px; border-radius: var(--radius-sm); font-size: 0.85rem; line-height: 1.6; white-space: pre-line;">${this.boqEsc(w.delayed_works)}</div>
+        </div>` : ''}
+
         <div style="margin-bottom: 10px;">
           <h5 style="color: var(--text-gold); margin-bottom: 4px; font-size: 0.88rem;">🎯 خطة العمل المستهدفة للأسبوع القادم:</h5>
           <div style="background: var(--bg-sunken, rgba(0,0,0,0.25)); padding: 10px; border-radius: var(--radius-sm); font-size: 0.85rem; line-height: 1.6; color: var(--text-primary, #e2e8f0);">
@@ -2577,7 +2899,8 @@ const ProjectHub = {
       critical_issues: document.getElementById('weeklyModalIssues').value,
       prepared_by: document.getElementById('weeklyModalPreparedBy').value,
       approved_by: document.getElementById('weeklyModalApprovedBy').value,
-      notes: document.getElementById('weeklyModalNotes').value
+      notes: document.getElementById('weeklyModalNotes').value,
+      delayed_works: document.getElementById('weeklyModalDelayed')?.value || null
     };
 
     const res = await fetch(`/api/project-hub/${this.currentProjectId}/weekly-reports`, {
@@ -3699,7 +4022,6 @@ const ProjectHub = {
         const currentPathEl = document.getElementById('hubFilesCurrentPath');
         if (pathEl) pathEl.innerText = json.data.folderPath;
         if (currentPathEl) currentPathEl.innerText = json.data.folderPath;
-        this.setCountBadge('cnt_project_files', json.data.filesCount || 0);
 
         if (refreshTable && this.activeTab === 'project-files') {
           this.renderProjectFiles();
@@ -4255,7 +4577,6 @@ const ProjectHub = {
       if (json.success && json.data) {
         this.integratedQuotationData = json.data;
         this.selectedQuotationNo = json.data.quotation?.quotation_no || null;
-        this.setCountBadge('cnt_integrated_quotation', json.data.items?.length || 0);
         return this.integratedQuotationData;
       }
     } catch (e) {

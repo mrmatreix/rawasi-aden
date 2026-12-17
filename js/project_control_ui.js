@@ -39,30 +39,15 @@ const ProjectControlUI = {
     return null;
   },
 
-  // دالة موحدة لطلب الـ API مع إرفاق التوكنات الأمنية
+  // طلب الـ API: الجلسة في كوكي HttpOnly يرسله المتصفح تلقائياً، وترويسات الأمان (CSRF) تضيفها SecureFetch في auth.js
   async fetch(url, options = {}) {
-    options = options || {};
-    options.headers = options.headers || {};
-    if (!options.headers['Authorization'] && !options.headers['authorization']) {
-      const token = (window.Auth && window.Auth.token)
-        || sessionStorage.getItem('rawasi_token')
-        || localStorage.getItem('rawasi_token');
-      if (token) options.headers['Authorization'] = `Bearer ${token}`;
-    }
-    const method = (options.method || 'GET').toUpperCase();
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-      const csrf = (window.Auth && window.Auth.csrfToken)
-        || sessionStorage.getItem('rawasi_csrf_token');
-      if (csrf) options.headers['X-CSRF-Token'] = csrf;
-    }
-    return window.fetch(url, options);
+    return window.fetch(url, { credentials: 'same-origin', ...(options || {}) });
   },
 
-  // التحقق من وجود جلسة مصادقة نشطة
+  // حالة الجلسة في الواجهة فقط؛ الحكم النهائي للخادم (رد 401 يعرض بطاقة تسجيل الدخول)
   isAuthenticated() {
-    return !!((window.Auth && window.Auth.token) ||
-              sessionStorage.getItem('rawasi_token') ||
-              localStorage.getItem('rawasi_token'));
+    if (window.Auth && typeof window.Auth.isLoggedIn === 'function') return window.Auth.isLoggedIn();
+    return sessionStorage.getItem('rawasi_session_active') === 'true';
   },
 
   // بطاقة طلب تسجيل الدخول عند عدم توفر جلسة
@@ -286,7 +271,7 @@ const ProjectControlUI = {
                 <div style="width: ${Math.min(100, s.invoices.percentage)}%; height: 100%; background: linear-gradient(90deg, #059669, #10b981);"></div>
               </div>
               <div style="font-size: 0.78rem; color: var(--text-muted); display: flex; justify-content: space-between;">
-                <span>صافي المستخلصات: ${App.formatNumber(s.invoices.approved_net_amount || 0)}</span>
+                <span>إجمالي الأعمال المعتمدة: ${App.formatNumber(s.invoices.approved_invoices || 0)}</span>
                 <span>قيمة العقد: ${App.formatNumber(s.invoices.contract_value || 0)}</span>
               </div>
             </div>
@@ -1246,10 +1231,6 @@ const ProjectControlUI = {
       const d = json.data;
       this.cache.risks = d;
       const s = d.summary || {};
-
-      // تحديث عداد التبويب الرئيسي إن وجد
-      const badgeEl = document.getElementById('cnt_risks');
-      if (badgeEl) badgeEl.innerText = (d.risks?.length || 0) + (d.claims?.length || 0);
 
       container.innerHTML = `
         <div class="panel-card" style="margin-bottom: 20px;">

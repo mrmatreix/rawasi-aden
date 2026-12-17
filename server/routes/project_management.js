@@ -9,6 +9,14 @@ const ProjectCostService = require('../services/projectCostService');
 const FinancialControlService = require('../services/financialControlService');
 const CashBoxService = require('../services/cashBoxService');
 const { checkPeriodOpen } = require('../services/periodService');
+const purchaseDocuments = require('../services/supportingDocumentService');
+const invoiceContractLimit = require('../services/invoiceContractLimit');
+const projectPurchasesSql = `
+  SELECT pp.*, s.name AS supplier_full_name, s.phone AS supplier_phone,
+    (SELECT json_group_array(json_object('id', d.id, 'name', d.file_name))
+      FROM supporting_documents d WHERE d.entity_type = 'project_purchase' AND d.entity_id = pp.id) AS attachments_json
+  FROM project_purchases pp LEFT JOIN suppliers s ON s.id = pp.supplier_id
+  WHERE pp.project_id = ? ORDER BY pp.date DESC, pp.id DESC`;
 async function catalogReference(value, previous = null) {
   if (value === undefined) return previous;
   if (value === null || value === '') return null;
@@ -51,14 +59,16 @@ router.get('/:projectId/overview', async (req, res) => {
     }
 
     const contract = await get('SELECT * FROM project_contracts WHERE project_id = ?', [projectId]);
-    const drawings = await query('SELECT * FROM project_drawings WHERE project_id = ? ORDER BY id DESC', [projectId]);
-    const boq = await query('SELECT * FROM project_boq WHERE project_id = ? ORDER BY id ASC', [projectId]);
+    const drawings = await query(DRAWINGS_SQL, [projectId]);
+    // البنود مع نسبة إنجاز كل بند وحالته والحركات بانتظار الاعتماد
+    const boqProgress = await BoqProgress.projectProgress(projectId);
+    const boq = boqProgress.items;
     const quotations = await query('SELECT * FROM project_quotations WHERE project_id = ? ORDER BY id DESC', [projectId]);
     const budgets = await query('SELECT * FROM project_budgets WHERE project_id = ? ORDER BY id ASC', [projectId]);
     const changeOrders = await query('SELECT * FROM project_change_orders WHERE project_id = ? ORDER BY id DESC', [projectId]);
-    const purchases = await query('SELECT * FROM project_purchases WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
+    const purchases = await query(projectPurchasesSql, [projectId]);
     const labor = await query('SELECT * FROM project_labor_expenses WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
-    const invoices = await query('SELECT * FROM project_invoices WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
+    const invoices = await query('SELECT i.*, COALESCE((SELECT b.status FROM bills b WHERE b.project_id=i.project_id AND b.bill_no=i.invoice_no LIMIT 1),i.status) AS effective_status FROM project_invoices i WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
     const rawDailyReports = await query('SELECT * FROM project_daily_reports WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
     const dailyReports = rawDailyReports.map(r => {
       let photos = [];
@@ -71,6 +81,9 @@ router.get('/:projectId/overview', async (req, res) => {
       try { materials_details = typeof r.materials_details === 'string' ? JSON.parse(r.materials_details) : (r.materials_details || []); } catch {}
       return { ...r, photos, manpower_details, equipment_details, materials_details };
     });
+    const sitePhotos = await query(`SELECT d.id, d.entity_id, d.file_name, d.mime_type, d.size_bytes FROM supporting_documents d
+      JOIN project_daily_reports r ON r.id = d.entity_id WHERE d.entity_type = 'daily_report' AND r.project_id = ? ORDER BY d.id`, [projectId]);
+    dailyReports.forEach(r => { r.site_photos = sitePhotos.filter(p => p.entity_id === r.id); });
     const weeklyReports = await query('SELECT * FROM project_weekly_reports WHERE project_id = ? ORDER BY date_to DESC, id DESC', [projectId]);
     const handovers = await query('SELECT * FROM project_handover_minutes WHERE project_id = ? ORDER BY inspection_date DESC, id DESC', [projectId]);
     const correspondence = await query('SELECT * FROM project_correspondence WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
@@ -81,8 +94,9 @@ router.get('/:projectId/overview', async (req, res) => {
     const revisedContractValue = (Number(project.contract_value) || 0) + totalApprovedChangeOrders;
     const totalPurchasesAmount = purchases.reduce((sum, p) => sum + (Number(p.total_amount) || 0), 0);
     const totalLaborAmount = labor.reduce((sum, l) => sum + (Number(l.total_amount) || 0), 0);
-    const totalInvoicesGross = invoices.reduce((sum, i) => sum + (Number(i.current_gross_amount) || Number(i.net_amount) || 0), 0);
-    const totalInvoicesNet = invoices.reduce((sum, i) => sum + (Number(i.net_amount) || 0), 0);
+    invoices.forEach(i => { i.approved_work = invoiceContractLimit.isApproved(i.effective_status) && !String(i.invoice_type).includes("دفعة مقدمة"); });
+    const totalInvoicesGross = invoices.filter(i => i.approved_work).reduce((sum, i) => sum + (Number(i.current_gross_amount) || Number(i.net_amount) || 0), 0);
+    const totalInvoicesNet = invoices.filter(i => i.approved_work).reduce((sum, i) => sum + (Number(i.net_amount) || 0), 0);
     const totalBoqValue = boq.reduce((sum, b) => sum + (Number(b.total_amount) || 0), 0);
 
     res.json({
@@ -109,6 +123,8 @@ router.get('/:projectId/overview', async (req, res) => {
         contract,
         drawings,
         boq,
+        boqPending: boqProgress.pending,
+        boqSummary: boqProgress.summary,
         quotations,
         budgets,
         changeOrders,
@@ -214,12 +230,48 @@ router.post('/:projectId/contract', async (req, res) => {
 // ============================================================================
 // 2. المخططات الهندسية (Engineering Drawings)
 // ============================================================================
+// ملف المخطط (PDF واحد لكل مخطط) يُحفظ في supporting_documents بنوع drawing؛ رفع ملف جديد يستبدل القديم
+const DRAWINGS_SQL = `SELECT d.*, (SELECT MAX(sd.id) FROM supporting_documents sd
+  WHERE sd.entity_type = 'drawing' AND sd.entity_id = d.id) AS pdf_doc_id
+  FROM project_drawings d WHERE d.project_id = ? ORDER BY d.id DESC`;
+
+function validateDrawingPdf(pdf) {
+  if (pdf === undefined || pdf === null || pdf === '') return null;
+  const { validateDocuments } = require('../services/supportingDocumentService');
+  const [doc] = validateDocuments([pdf]);
+  if (doc.mime !== 'application/pdf') throw Object.assign(new Error('ملف المخطط يجب أن يكون PDF'), { statusCode: 400 });
+  return doc;
+}
+
+async function replaceDrawingPdf(drawingId, pdf) {
+  const { saveDocuments } = require('../services/supportingDocumentService');
+  await run("DELETE FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ?", [drawingId]);
+  await saveDocuments({ get, run }, 'drawing', drawingId, [pdf]);
+}
+
 router.get('/:projectId/drawings', async (req, res) => {
   try {
-    const drawings = await query('SELECT * FROM project_drawings WHERE project_id = ? ORDER BY id DESC', [req.params.projectId]);
+    const drawings = await query(DRAWINGS_SQL, [req.params.projectId]);
     res.json({ success: true, data: drawings });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// عرض ملف المخطط PDF داخل المتصفح (أو تنزيله بـ ?download=1)
+router.get('/:projectId/drawings/:id/file', async (req, res) => {
+  try {
+    const drawing = await get('SELECT id FROM project_drawings WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!drawing) return res.status(404).json({ success: false, message: 'المخطط غير موجود' });
+    const doc = await get("SELECT * FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ? ORDER BY id DESC LIMIT 1", [drawing.id]);
+    if (!doc) return res.status(404).json({ success: false, message: 'لا يوجد ملف PDF لهذا المخطط' });
+    res.set('Content-Type', 'application/pdf');
+    res.set('Content-Disposition', (req.query.download ? 'attachment' : 'inline') + "; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'تعذر عرض ملف المخطط' });
   }
 });
 
@@ -228,12 +280,14 @@ router.post('/:projectId/drawings', async (req, res) => {
     const projectId = req.params.projectId;
     const {
       drawing_no, title, category = 'معماري', scale = '1:100', revision = 'Rev 0',
-      submission_date, approval_date, status = 'معتمد', engineer_name, file_name, notes
+      submission_date, approval_date, status = 'معتمد', engineer_name, notes
     } = req.body;
 
     if (!drawing_no || !title) {
       return res.status(400).json({ success: false, message: 'رقم المخطط وعنوانه مطلوبان' });
     }
+    const pdf = validateDrawingPdf(req.body.pdf);
+    const file_name = req.body.file_name || (pdf ? pdf.name : null);
 
     const result = await run(`
       INSERT INTO project_drawings (
@@ -242,22 +296,34 @@ router.post('/:projectId/drawings', async (req, res) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       projectId, drawing_no, title, category, scale, revision,
-      submission_date, approval_date, status, engineer_name, file_name, notes
+      submission_date ?? null, approval_date ?? null, status, engineer_name ?? null, file_name ?? null, notes ?? null
     ]);
+    const drawingId = Number(result.lastInsertRowid);
+    if (pdf) await replaceDrawingPdf(drawingId, req.body.pdf);
 
-    const created = await get('SELECT * FROM project_drawings WHERE id = ?', [result.lastInsertRowid]);
+    const created = (await query(DRAWINGS_SQL, [projectId])).find(d => Number(d.id) === drawingId);
     res.json({ success: true, message: 'تمت إضافة المخطط الهندسي بنجاح', data: created });
   } catch (err) {
+    if (err.statusCode) return res.status(err.statusCode).json({ success: false, message: err.message });
     res.status(500).json({ success: false, message: 'خطأ أثناء إضافة المخطط', error: err.message });
   }
 });
 
 router.put('/:projectId/drawings/:id', async (req, res) => {
   try {
-    const {
-      drawing_no, title, category, scale, revision,
-      submission_date, approval_date, status, engineer_name, file_name, notes
-    } = req.body;
+    const existing = await get('SELECT id FROM project_drawings WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!existing) return res.status(404).json({ success: false, message: 'المخطط غير موجود' });
+    const pdf = validateDrawingPdf(req.body.pdf);
+    const v = k => (req.body[k] === undefined ? null : req.body[k]);
+    const [drawing_no, title, category, scale, revision, submission_date, approval_date, status, engineer_name, notes] =
+      ['drawing_no', 'title', 'category', 'scale', 'revision', 'submission_date', 'approval_date', 'status', 'engineer_name', 'notes'].map(v);
+    let file_name = v('file_name');
+    if (pdf) {
+      await replaceDrawingPdf(existing.id, req.body.pdf);
+      if (!file_name) file_name = pdf.name;
+    } else if (req.body.remove_pdf) {
+      await run("DELETE FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ?", [existing.id]);
+    }
 
     await run(`
       UPDATE project_drawings SET
@@ -279,15 +345,18 @@ router.put('/:projectId/drawings/:id', async (req, res) => {
       req.params.id, req.params.projectId
     ]);
 
-    res.json({ success: true, message: 'تم تعديل المخطط الهندسي بنجاح' });
+    const updated = (await query(DRAWINGS_SQL, [req.params.projectId])).find(d => Number(d.id) === Number(existing.id));
+    res.json({ success: true, message: 'تم تعديل المخطط الهندسي بنجاح', data: updated });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
   }
 });
 
 router.delete('/:projectId/drawings/:id', async (req, res) => {
   try {
+    const existing = await get('SELECT id FROM project_drawings WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
     await run('DELETE FROM project_drawings WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (existing) await run("DELETE FROM supporting_documents WHERE entity_type = 'drawing' AND entity_id = ?", [existing.id]);
     res.json({ success: true, message: 'تم حذف المخطط بنجاح' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -397,17 +466,31 @@ router.post('/:projectId/boq', async (req, res) => {
     const total = cQty * rate;
     const workItem = await catalogReference(req.body.work_item_id);
 
-    const result = await run(`
-      INSERT INTO project_boq (
-        project_id, item_no, description, category, unit,
-        contract_qty, executed_qty, unit_rate, total_amount, status, notes, work_item_id
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [
-      projectId, item_no, description, category, unit,
-      cQty, Number(executed_qty) || 0, rate, total, status, notes, workItem
-    ]);
+    const initialQty = Math.max(0, Number(executed_qty) || 0);
+    const pStart = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.planned_start || '')) ? req.body.planned_start : null;
+    const pFinish = /^\d{4}-\d{2}-\d{2}$/.test(String(req.body.planned_finish || '')) ? req.body.planned_finish : null;
+    const newId = await transaction(async tx => {
+      const result = await tx.run(`
+        INSERT INTO project_boq (
+          project_id, item_no, description, category, unit,
+          contract_qty, executed_qty, unit_rate, total_amount, status, notes, work_item_id, planned_start, planned_finish
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `, [
+        projectId, item_no, description, category, unit,
+        cQty, initialQty, rate, total, status, notes, workItem, pStart, pFinish
+      ]);
+      const id = Number(result.lastInsertRowid);
+      // كمية منفذة عند إنشاء البند (بنود مشروع جارٍ) تُسجَّل كحركة معتمدة أولى
+      if (initialQty > 0) {
+        await tx.run(`INSERT INTO boq_progress_entries (project_id, boq_item_id, quantity, cumulative_after, entry_date, source, notes, status, entered_by, entered_by_name, reviewed_by_name, reviewed_at)
+          VALUES (?, ?, ?, ?, DATE('now'), 'initial', 'كمية منفذة عند إضافة البند', 'approved', ?, ?, ?, CURRENT_TIMESTAMP)`,
+          [projectId, id, initialQty, initialQty, req.user?.id || null, req.user?.full_name || req.user?.username || null, req.user?.full_name || req.user?.username || null]);
+      }
+      await BoqProgress.recalcProject(tx, projectId, req.user?.full_name || req.user?.username, `إضافة بند ${item_no}`);
+      return id;
+    });
 
-    const created = await get('SELECT * FROM project_boq WHERE id = ?', [result.lastInsertRowid]);
+    const created = await get('SELECT * FROM project_boq WHERE id = ?', [newId]);
     res.json({ success: true, message: 'تمت إضافة بند جدول الكميات بنجاح', data: created });
   } catch (err) {
     res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'خطأ أثناء إضافة بند BOQ', error: err.message });
@@ -484,8 +567,16 @@ router.post('/:projectId/boq/batch-import', async (req, res) => {
         const notes = it.notes ? String(it.notes) : null;
         const status = eQty >= cQty && cQty > 0 ? 'مكتمل' : (eQty > 0 ? 'جاري التنفيذ' : 'لم يبدأ');
 
+        // الكمية المنفذة القادمة من الملف تُسجَّل كحركة معتمدة مصدرها الاستيراد، ليبقى سجل البند كاملاً
+        const logImported = async (itemId, delta, after) => {
+          if (!delta) return;
+          await tx.run(`INSERT INTO boq_progress_entries (project_id, boq_item_id, quantity, cumulative_after, entry_date, source, notes, status, entered_by, entered_by_name, reviewed_by_name, reviewed_at)
+            VALUES (?, ?, ?, ?, DATE('now'), 'import', 'استيراد جدول الكميات من Excel', 'approved', ?, ?, ?, CURRENT_TIMESTAMP)`,
+            [projectId, itemId, delta, after, req.user?.id || null, req.user?.full_name || req.user?.username || null, req.user?.full_name || req.user?.username || null]);
+        };
+
         if (mode === 'merge') {
-          const existing = await tx.get('SELECT id FROM project_boq WHERE project_id = ? AND item_no = ?', [projectId, itemNo]);
+          const existing = await tx.get('SELECT id, executed_qty FROM project_boq WHERE project_id = ? AND item_no = ?', [projectId, itemNo]);
           if (existing) {
             await tx.run(`
               UPDATE project_boq SET
@@ -493,19 +584,22 @@ router.post('/:projectId/boq/batch-import', async (req, res) => {
                 executed_qty = ?, unit_rate = ?, total_amount = ?, status = ?, notes = ?
               WHERE id = ? AND project_id = ?
             `, [desc, cat, unit, cQty, eQty, rate, total, status, notes, existing.id, projectId]);
+            await logImported(existing.id, Math.round((eQty - (Number(existing.executed_qty) || 0)) * 100) / 100, eQty);
             updatedCount++;
             continue;
           }
         }
 
-        await tx.run(`
+        const ins = await tx.run(`
           INSERT INTO project_boq (
             project_id, item_no, description, category, unit,
             contract_qty, executed_qty, unit_rate, total_amount, status, notes
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `, [projectId, itemNo, desc, cat, unit, cQty, eQty, rate, total, status, notes]);
+        await logImported(Number(ins.lastInsertRowid), eQty, eQty);
         insertedCount++;
       }
+      await BoqProgress.recalcProject(tx, projectId, req.user?.full_name || req.user?.username, 'استيراد جدول الكميات');
 
       // تحديث قيمة العقد تلقائياً إذا طُلب ذلك
       const totalRow = await tx.get('SELECT SUM(total_amount) as total FROM project_boq WHERE project_id = ?', [projectId]);
@@ -539,25 +633,67 @@ router.post('/:projectId/boq/batch-import', async (req, res) => {
   }
 });
 
-// تحديث الإنجاز السريع لبند في جدول الكميات
+// =========================================================================
+// نسبة الإنجاز وحالة العمل لكل بند: الكمية تُسجَّل بانتظار الاعتماد، ثم يعتمدها مدير المشروع
+// =========================================================================
+const BoqProgress = require('../services/boqProgressService');
+const boqError = (res, err) => res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'خطأ في معالجة إنجاز البند', error: err.statusCode ? undefined : err.message });
+
+// كل البنود بنسبها وحالاتها + نسبة كل فئة والمشروع + الحركات بانتظار الاعتماد
+router.get('/:projectId/boq/progress', async (req, res) => {
+  try {
+    res.json({ success: true, ...(await BoqProgress.projectProgress(req.params.projectId)) });
+  } catch (err) { boqError(res, err); }
+});
+
+// سجل حركات بند واحد (من أدخل، متى، ومن اعتمد)
+router.get('/:projectId/boq/:id/progress-history', async (req, res) => {
+  try {
+    res.json({ success: true, data: await BoqProgress.itemHistory(req.params.projectId, req.params.id) });
+  } catch (err) { boqError(res, err); }
+});
+
+// تسجيل كمية منفذة (بانتظار الاعتماد): quantity = كمية هذا التحديث، أو cumulative_qty = إجمالي المنفذ حتى اليوم
+router.post('/:projectId/boq/:id/progress', async (req, res) => {
+  try {
+    const entry = await BoqProgress.submitEntry({ projectId: Number(req.params.projectId), itemId: Number(req.params.id), ...req.body, user: req.user });
+    res.json({ success: true, message: 'تم تسجيل الكمية وهي بانتظار اعتماد مدير المشروع', data: entry });
+  } catch (err) { boqError(res, err); }
+});
+
+// التحديث السريع القديم صار يسجّل الإجمالي كحركة بانتظار الاعتماد بدل تغيير الكمية مباشرة
 router.post('/:projectId/boq/quick-progress/:id', async (req, res) => {
   try {
-    const { id, projectId } = req.params;
-    const { executed_qty } = req.body;
+    const entry = await BoqProgress.submitEntry({
+      projectId: Number(req.params.projectId), itemId: Number(req.params.id),
+      cumulative_qty: req.body.executed_qty, entry_date: req.body.entry_date, daily_report_id: req.body.daily_report_id, notes: req.body.notes, user: req.user
+    });
+    res.json({ success: true, pending: true, message: 'تم تسجيل الكمية وهي بانتظار اعتماد مدير المشروع', data: entry });
+  } catch (err) { boqError(res, err); }
+});
 
-    const existing = await get('SELECT * FROM project_boq WHERE id = ? AND project_id = ?', [id, projectId]);
-    if (!existing) return res.status(404).json({ success: false, message: 'البند غير موجود' });
+// اعتماد أو رفض حركة كمية: يحتاج صلاحية الاعتماد تحديداً (ليست صلاحية التعديل)
+router.post('/:projectId/boq/progress/:entryId/approve', requirePermission('projects:approve'), async (req, res) => {
+  try {
+    const result = await BoqProgress.reviewEntry({ projectId: Number(req.params.projectId), entryId: Number(req.params.entryId), decision: req.body.decision, notes: req.body.notes, user: req.user });
+    res.json({ success: true, message: req.body.decision === 'approved' ? 'تم اعتماد الكمية وتحديث نسبة البند والمشروع' : 'تم رفض الكمية وإعادتها للمهندس', ...result });
+  } catch (err) { boqError(res, err); }
+});
 
-    const newExecuted = Math.max(0, Number(executed_qty) || 0);
-    const status = newExecuted >= existing.contract_qty && existing.contract_qty > 0 ? 'مكتمل' : (newExecuted > 0 ? 'جاري التنفيذ' : 'لم يبدأ');
+// إيقاف بند مع سبب (يظهر للعميل) أو استئنافه بإرسال reason فارغ
+router.post('/:projectId/boq/:id/hold', async (req, res) => {
+  try {
+    const item = await BoqProgress.setHold({ projectId: Number(req.params.projectId), itemId: Number(req.params.id), reason: req.body.reason, user: req.user });
+    res.json({ success: true, message: item.hold_reason ? 'تم إيقاف البند' : 'تم استئناف العمل في البند', data: item });
+  } catch (err) { boqError(res, err); }
+});
 
-    await run('UPDATE project_boq SET executed_qty = ?, status = ? WHERE id = ? AND project_id = ?', [newExecuted, status, id, projectId]);
-
-    const updated = await get('SELECT * FROM project_boq WHERE id = ?', [id]);
-    res.json({ success: true, message: 'تم تحديث كمية الإنجاز المنفذة بنجاح', data: updated });
-  } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
-  }
+// تأكيد استلام بند مكتمل الكمية (اختيارياً مع محضر الاستلام)
+router.post('/:projectId/boq/:id/approve-completion', requirePermission('projects:approve'), async (req, res) => {
+  try {
+    const item = await BoqProgress.confirmCompletion({ projectId: Number(req.params.projectId), itemId: Number(req.params.id), handover_minute_id: req.body.handover_minute_id, user: req.user });
+    res.json({ success: true, message: 'تم تأكيد استلام البند وأصبح مكتملاً', data: item });
+  } catch (err) { boqError(res, err); }
 });
 
 // تصدير جدول الكميات إلى ملف Excel رسمي (.xlsx)
@@ -705,9 +841,10 @@ router.get('/:projectId/boq/sample-template', async (req, res) => {
 
 router.put('/:projectId/boq/:id', async (req, res) => {
   try {
+    // الكمية المنفذة والحالة لا تُعدَّلان من هنا: الكمية عبر سجل الاعتماد، والحالة تُحسب منها
     const {
       item_no = null, description = null, category = null, unit = null,
-      contract_qty, executed_qty, unit_rate, status, notes
+      contract_qty, unit_rate, notes, planned_start, planned_finish
     } = req.body;
 
     const existing = await get('SELECT * FROM project_boq WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
@@ -717,27 +854,39 @@ router.put('/:projectId/boq/:id', async (req, res) => {
     const cQty = contract_qty !== undefined ? Number(contract_qty) : existing.contract_qty;
     const rate = unit_rate !== undefined ? Number(unit_rate) : existing.unit_rate;
     const total = cQty * rate;
+    const dateOrKeep = (value, previous) => value === undefined ? previous : (value && /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? String(value) : null);
+    const pStart = dateOrKeep(planned_start, existing.planned_start ?? null);
+    const pFinish = dateOrKeep(planned_finish, existing.planned_finish ?? null);
+    if (pStart && pFinish && pFinish < pStart) return res.status(400).json({ success: false, message: 'تاريخ النهاية المخطط قبل تاريخ البداية' });
 
-    await run(`
-      UPDATE project_boq SET
-        item_no = COALESCE(?, item_no),
-        description = COALESCE(?, description),
-        category = COALESCE(?, category),
-        unit = COALESCE(?, unit),
-        contract_qty = ?,
-        executed_qty = COALESCE(?, executed_qty),
-        unit_rate = ?,
-        total_amount = ?,
-        status = COALESCE(?, status),
-        notes = COALESCE(?, notes), work_item_id = ?
-      WHERE id = ? AND project_id = ?
-    `, [
-      item_no, description, category, unit,
-      cQty, executed_qty !== undefined ? Number(executed_qty) : null,
-      rate, total, status ?? null, notes ?? null, workItem, req.params.id, req.params.projectId
-    ]);
+    await transaction(async tx => {
+      await tx.run(`
+        UPDATE project_boq SET
+          item_no = COALESCE(?, item_no),
+          description = COALESCE(?, description),
+          category = COALESCE(?, category),
+          unit = COALESCE(?, unit),
+          contract_qty = ?,
+          unit_rate = ?,
+          total_amount = ?,
+          notes = COALESCE(?, notes), work_item_id = ?,
+          planned_start = ?, planned_finish = ?
+        WHERE id = ? AND project_id = ?
+      `, [
+        item_no, description, category, unit,
+        cQty, rate, total, notes ?? null, workItem, pStart, pFinish, req.params.id, req.params.projectId
+      ]);
+      // تغيير الكمية التعاقدية أو السعر يغيّر نسبة البند ووزنه في المشروع
+      await BoqProgress.recalcProject(tx, Number(req.params.projectId), req.user?.full_name || req.user?.username, `تعديل بند ${existing.item_no}`);
+    });
 
-    res.json({ success: true, message: 'تم تحديث بند جدول الكميات بنجاح' });
+    const changedExecuted = req.body.executed_qty !== undefined && Number(req.body.executed_qty) !== Number(existing.executed_qty);
+    res.json({
+      success: true,
+      message: changedExecuted
+        ? 'تم تحديث البند. الكمية المنفذة لا تُعدَّل من هنا: سجّلها من زر ⚡ لتُرسل للاعتماد'
+        : 'تم تحديث بند جدول الكميات بنجاح'
+    });
   } catch (err) {
     res.status(err.statusCode || 500).json({ success: false, message: err.message });
   }
@@ -997,43 +1146,71 @@ router.delete('/:projectId/change-orders/:id', async (req, res) => {
 
 router.get('/:projectId/purchases', async (req, res) => {
   try {
-    const purchases = await query(`
-      SELECT pp.*, s.name as supplier_full_name, s.phone as supplier_phone
-      FROM project_purchases pp
-      LEFT JOIN suppliers s ON pp.supplier_id = s.id
-      WHERE pp.project_id = ?
-      ORDER BY pp.date DESC, pp.id DESC
-    `, [req.params.projectId]);
+    const purchases = await query(projectPurchasesSql, [req.params.projectId]);
     res.json({ success: true, data: purchases });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
 });
 
+router.get('/:projectId/purchases/:id/attachments/:docId', async (req, res, next) => {
+  try {
+    const doc = await get(`SELECT d.file_name, d.mime_type, d.content_base64
+      FROM supporting_documents d JOIN project_purchases p ON p.id = d.entity_id
+      WHERE d.entity_type = 'project_purchase' AND p.project_id = ? AND p.id = ? AND d.id = ?`,
+    [req.params.projectId, req.params.id, req.params.docId]);
+    if (!doc) return res.status(404).json({ success: false, message: 'مرفق الفاتورة غير موجود' });
+    res.set('Cache-Control', 'no-store');
+    res.attachment(doc.file_name).type(doc.mime_type);
+    return res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) { return next(err); }
+});
+
 router.post('/:projectId/purchases', async (req, res) => {
   try {
     const projectId = req.params.projectId;
     const {
-      invoice_no, supplier_id, supplier_name, item_description,
+      invoice_no, supplier_id, supplier_name, item_description: legacyDescription,
       quantity = 1, unit, unit_price = 0, total_amount, paid_amount = 0,
       payment_status = 'مدفوع', payment_method = 'نقدي', date, receipt_no, notes
     } = req.body;
 
     if (!['نقدي', 'تحويل بنكي'].includes(payment_method)) return res.status(400).json({ success: false, message: 'طريقة الدفع المتاحة هي نقداً أو تحويل بنكي فقط' });
 
+    let items = null;
+    if (req.body.items !== undefined) {
+      if (!Array.isArray(req.body.items) || req.body.items.length < 1 || req.body.items.length > 100) {
+        return res.status(400).json({ success: false, message: 'أدخل من صنف واحد إلى 100 صنف' });
+      }
+      items = req.body.items.map(item => {
+        const description = typeof item?.description === 'string' ? item.description.trim() : '';
+        const itemUnit = typeof item?.unit === 'string' ? item.unit.trim() : '';
+        const itemQty = Number(item?.quantity);
+        const itemPrice = Number(item?.unit_price);
+        return { description, unit: itemUnit, quantity: itemQty, unit_price: itemPrice, total_amount: Math.round(itemQty * itemPrice * 100) / 100 };
+      });
+      if (items.some(i => !i.description || i.description.length > 500 || i.unit.length > 80
+        || !Number.isFinite(i.quantity) || i.quantity <= 0 || !Number.isFinite(i.unit_price) || i.unit_price < 0
+        || !Number.isSafeInteger(Math.round(i.total_amount * 100)))) {
+        return res.status(400).json({ success: false, message: 'تحقق من وصف كل صنف وكميته وسعر وحدته' });
+      }
+    }
+    const item_description = items ? items.map(i => i.description).join('، ') : legacyDescription;
     if (!item_description) return res.status(400).json({ success: false, message: 'وصف المواد المشتراة مطلوب' });
 
     await ProjectCostService.ensureSchema();
 
-    const qty = Number(quantity) || 1;
-    const price = Number(unit_price) || 0;
-    const total = total_amount ? Number(total_amount) : (qty * price);
+    const qty = items ? (items.length === 1 ? items[0].quantity : 1) : (Number(quantity) || 1);
+    const total = items ? items.reduce((sum, item) => sum + Math.round(item.total_amount * 100), 0) / 100
+      : (total_amount ? Number(total_amount) : (qty * (Number(unit_price) || 0)));
+    const price = items ? (items.length === 1 ? items[0].unit_price : total) : (Number(unit_price) || 0);
+    const invoiceUnit = items ? (items.length === 1 ? items[0].unit : null) : unit;
     const paid = Number(paid_amount) || 0;
     const recDate = date || new Date().toISOString().split('T')[0];
     const willMirror = paid > 0;
     const remaining = total - paid;
 
-    if (!(total > 0)) return res.status(400).json({ success: false, message: 'إجمالي الفاتورة يجب أن يكون أكبر من الصفر' });
+    if (!Number.isFinite(total) || !(total > 0)) return res.status(400).json({ success: false, message: 'إجمالي الفاتورة يجب أن يكون أكبر من الصفر' });
     if (!(paid >= 0)) return res.status(400).json({ success: false, message: 'المبلغ المدفوع لا يمكن أن يكون سالباً' });
     if (paid - total > 0.005) return res.status(400).json({ success: false, message: 'المبلغ المدفوع يتجاوز إجمالي الفاتورة' });
 
@@ -1081,14 +1258,15 @@ router.post('/:projectId/purchases', async (req, res) => {
         INSERT INTO project_purchases (
           project_id, invoice_no, supplier_id, supplier_name, item_description,
           quantity, unit, unit_price, total_amount, paid_amount,
-          payment_status, payment_method, date, receipt_no, notes
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          payment_status, payment_method, date, receipt_no, notes, items_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `, [
         projectId, invoice_no ?? null, resolvedSupplierId, resolvedSupplierName, item_description,
-        qty, unit ?? null, price, total, paid,
-        derivedStatus, payment_method, recDate, receipt_no ?? null, notes ?? null
+        qty, invoiceUnit ?? null, price, total, paid,
+        derivedStatus, payment_method, recDate, receipt_no ?? null, notes ?? null, items ? JSON.stringify(items) : null
       ]);
       const purchaseId = result.lastInsertRowid || result.insertId;
+      await purchaseDocuments.saveDocuments(tx, 'project_purchase', purchaseId, req.body.attachments);
 
       // تسجيل مصروف آلي مرتبط بالمشروع إذا كان مدفوعاً
       // (مصروف «مرآة» مربوط بالمصدر عبر source_table/source_id ليُستبعد من التكلفة منعاً للازدواج)
@@ -1147,7 +1325,7 @@ router.post('/:projectId/purchases', async (req, res) => {
       payable: remaining > 0.005 ? { supplier_id: resolvedSupplierId, amount: remaining } : null
     });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(err.statusCode || 500).json({ success: false, message: err.message });
   }
 });
 
@@ -1218,7 +1396,7 @@ router.post('/:projectId/purchases/:id/pay', async (req, res) => {
       if (!purchase.supplier_id) {
         await tx.run('UPDATE project_purchases SET supplier_id = ? WHERE id = ?', [paySupplierId, purchase.id]);
       }
-      await tx.run('UPDATE suppliers SET balance = GREATEST(0, balance - ?) WHERE id = ?', [payAmount, paySupplierId]);
+      await tx.run('UPDATE suppliers SET balance = balance - ? WHERE id = ?', [payAmount, paySupplierId]);
       await ProjectCostService.createSettlementJournal(tx, {
         purchaseId: purchase.id, supplierId: paySupplierId,
         projectId, costCenterId: ccId, amount: payAmount, date: payDate,
@@ -1262,6 +1440,7 @@ router.delete('/:projectId/purchases/:id', async (req, res) => {
     }
     const txResult = await transaction(async (tx) => {
       await tx.run('DELETE FROM project_purchases WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+      if (doomed) await tx.run("DELETE FROM supporting_documents WHERE entity_type = 'project_purchase' AND entity_id = ?", [doomed.id]);
       // عكس المرايا ذات القيود + حذف اليتيمة بلا قيد، ثم إعادة الاحتساب
       const reversed = await ProjectCostService.reverseLinkedMirrors('project_purchases', req.params.id, {
         tx, user: { id: actorId, name: actorName }, reason: 'حذف فاتورة المشتريات الأصل من المشروع'
@@ -1561,7 +1740,10 @@ router.delete('/:projectId/labor/:id', async (req, res) => {
 router.get('/:projectId/invoices', async (req, res) => {
   try {
     const projectId = req.params.projectId;
-    const project = await get('SELECT name, code, currency, client_name, contract_value FROM projects WHERE id = ?', [projectId]) || {};
+    // projects keep client_id, not the client's name (the old query asked for a missing column: every call failed)
+    const project = await get(`SELECT p.name, p.code, p.currency, c.name AS client_name, p.contract_value
+      FROM projects p LEFT JOIN clients c ON c.id = p.client_id WHERE p.id = ?`, [projectId]);
+    if (!project) return res.status(404).json({ success: false, message: 'المشروع غير موجود' });
     const invoices = await query(`
       SELECT pi.*, c.name as client_name, c.phone as client_phone
       FROM project_invoices pi
@@ -1611,7 +1793,8 @@ router.get('/:projectId/invoices/prepare-from-boq', async (req, res) => {
     if (!project) return res.status(404).json({ success: false, message: 'المشروع غير موجود' });
 
     const contract = await get('SELECT * FROM project_contracts WHERE project_id = ?', [projectId]) || {};
-    const prevInvoices = await query("SELECT * FROM project_invoices WHERE project_id = ? AND status != 'ملغي' ORDER BY id ASC", [projectId]);
+    const previousRecords = await query('SELECT * FROM project_invoices WHERE project_id = ? ORDER BY id ASC', [projectId]);
+    const prevInvoices = previousRecords.filter(invoice => invoiceContractLimit.isApproved(invoice.status));
     const boqItems = await query('SELECT * FROM project_boq WHERE project_id = ? ORDER BY id ASC', [projectId]);
 
     // حساب إجمالي المستخلصات السابقة
@@ -1634,7 +1817,7 @@ router.get('/:projectId/invoices/prepare-from-boq', async (req, res) => {
       }
     });
 
-    const nextNo = `IPC-${String(prevInvoices.length + 1).padStart(2, '0')}`;
+    const nextNo = `IPC-${String(previousRecords.length + 1).padStart(2, '0')}`;
     const advancePct = Number(contract.advance_payment_pct) || 10;
     const retentionPct = Number(contract.retention_pct) || 10;
 
@@ -1700,6 +1883,41 @@ router.get('/:projectId/invoices/prepare-from-boq', async (req, res) => {
 });
 
 // استعراض مستخلص فردي كامل بالتفاصيل
+// ملفات المستخلص المرفقة (PDF / Excel): تُحفظ في supporting_documents بنوع project_invoice
+async function invoiceAttachments(invoiceId) {
+  return query(`SELECT id, file_name, mime_type, size_bytes, created_at FROM supporting_documents
+    WHERE entity_type = 'project_invoice' AND entity_id = ? ORDER BY id`, [invoiceId]);
+}
+
+router.get('/:projectId/invoices/:id/attachments/:docId', async (req, res) => {
+  try {
+    const invoice = await get('SELECT id FROM project_invoices WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!invoice) return res.status(404).json({ success: false, message: 'المستخلص غير موجود' });
+    const doc = await get(`SELECT * FROM supporting_documents WHERE id = ? AND entity_type = 'project_invoice' AND entity_id = ?`, [req.params.docId, invoice.id]);
+    if (!doc) return res.status(404).json({ success: false, message: 'الملف غير موجود' });
+    res.set('Content-Type', doc.mime_type);
+    res.set('Content-Disposition', "attachment; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'no-store');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'تعذر تنزيل ملف المستخلص' });
+  }
+});
+
+// إرفاق ملف لمستخلص صادر مسبقاً (مثلاً النسخة الموقعة من الاستشاري)
+router.post('/:projectId/invoices/:id/attachments', async (req, res) => {
+  try {
+    const invoice = await get('SELECT id FROM project_invoices WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!invoice) return res.status(404).json({ success: false, message: 'المستخلص غير موجود' });
+    const { saveDocuments } = require('../services/supportingDocumentService');
+    await saveDocuments({ get, run }, 'project_invoice', invoice.id, req.body.attachments);
+    res.json({ success: true, message: 'تم إرفاق الملف بالمستخلص', data: await invoiceAttachments(invoice.id) });
+  } catch (err) {
+    res.status(err.statusCode || 500).json({ success: false, message: err.statusCode ? err.message : 'تعذر إرفاق الملف' });
+  }
+});
+
 router.get('/:projectId/invoices/:id', async (req, res) => {
   try {
     const { projectId, id } = req.params;
@@ -1729,7 +1947,8 @@ router.get('/:projectId/invoices/:id', async (req, res) => {
         items,
         tafqeet: tafqeetText,
         project,
-        contract
+        contract,
+        attachments: await invoiceAttachments(invoice.id)
       }
     });
   } catch (err) {
@@ -1760,6 +1979,10 @@ router.post('/:projectId/invoices', async (req, res) => {
 
     const itemsJson = items && Array.isArray(items) && items.length > 0 ? JSON.stringify(items) : null;
 
+    // ملف المستخلص المرفق (PDF / Excel / صورة): يُفحص قبل إنشاء أي سجل حتى لا يبقى مستخلص بمرفق مرفوض
+    const { validateDocuments, saveDocuments } = require('../services/supportingDocumentService');
+    try { validateDocuments(req.body.attachments); } catch (e) { return res.status(400).json({ success: false, message: e.message }); }
+
     const result = await run(`
       INSERT INTO project_invoices (
         project_id, client_id, invoice_no, invoice_type, period_from, period_to,
@@ -1769,13 +1992,14 @@ router.post('/:projectId/invoices', async (req, res) => {
         status, date, approval_date, notes, items_json
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
-      projectId, client_id ? Number(client_id) : null, autoNo, invoice_type, period_from, period_to,
+      projectId, client_id ? Number(client_id) : null, autoNo, invoice_type, period_from || null, period_to || null,
       Number(cumulative_work_done) || gross, Number(previous_bills_amount) || 0, gross,
       Number(advance_pct) || 0, Number(advance_deduction) || 0,
       Number(retention_pct) || 0, Number(retention_deduction) || 0,
       Number(tax_wht_pct) || 0, Number(tax_wht_amount) || 0,
       Number(other_deductions) || 0, calculatedNet,
-      status, date || new Date().toISOString().split('T')[0], approval_date, notes, itemsJson
+      // node:sqlite cannot bind undefined: optional fields the form leaves out are stored as NULL
+      status, date || new Date().toISOString().split('T')[0], approval_date || null, notes ?? null, itemsJson
     ]);
 
     // إذا تم تزويد بنود، نقوم بتحديث الكميات المنفذة في جدول الكميات BOQ لمزامنة الإنجاز
@@ -1809,7 +2033,7 @@ router.post('/:projectId/invoices', async (req, res) => {
     `, [
       autoNo, `${invoice_type} (${autoNo})`, projectId, effectiveContractId, effectiveClientId,
       calculatedNet, gross, Number(advance_deduction) || 0, Number(retention_deduction) || 0, deductions,
-      calculatedNet, calculatedNet, status, date || new Date().toISOString().split('T')[0], notes
+      calculatedNet, calculatedNet, status, date || new Date().toISOString().split('T')[0], notes ?? null
     ]);
 
     // التأثير التلقائي اللحظي في حساب ورصيد العميل
@@ -1817,7 +2041,12 @@ router.post('/:projectId/invoices', async (req, res) => {
       await clientChainService.syncClientBalances(effectiveClientId);
     }
 
+    if (Array.isArray(req.body.attachments) && req.body.attachments.length) {
+      await saveDocuments({ get, run }, 'project_invoice', Number(result.lastInsertRowid), req.body.attachments);
+    }
+
     const created = await get('SELECT * FROM project_invoices WHERE id = ?', [result.lastInsertRowid]);
+    created.attachments = await invoiceAttachments(created.id);
     res.json({ success: true, message: 'تم إصدار واعتماد شهادة المستخلص بنجاح 📑', data: created });
   } catch (err) {
     console.error('Error creating project invoice:', err);
@@ -1935,7 +2164,9 @@ router.get('/:projectId/invoices/:id/export-excel', async (req, res) => {
 
 router.delete('/:projectId/invoices/:id', async (req, res) => {
   try {
+    const existing = await get('SELECT id FROM project_invoices WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
     await run('DELETE FROM project_invoices WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (existing) await run("DELETE FROM supporting_documents WHERE entity_type = 'project_invoice' AND entity_id = ?", [existing.id]);
     res.json({ success: true, message: 'تم حذف المستخلص بنجاح' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -1985,6 +2216,29 @@ router.get('/:projectId/daily-reports/:id', async (req, res) => {
   }
 });
 
+// صور الموقع للتقرير اليومي: محفوظة في supporting_documents بنوع daily_report
+async function reportPhotos(reportId) {
+  return query(`SELECT id, file_name, mime_type, size_bytes FROM supporting_documents
+    WHERE entity_type = 'daily_report' AND entity_id = ? ORDER BY id`, [reportId]);
+}
+
+// عرض صورة من صور التقرير (inline لتظهر في الصفحة)
+router.get('/:projectId/daily-reports/:id/photos/:docId', async (req, res) => {
+  try {
+    const report = await get('SELECT id FROM project_daily_reports WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (!report) return res.status(404).json({ success: false, message: 'التقرير غير موجود' });
+    const doc = await get(`SELECT * FROM supporting_documents WHERE id = ? AND entity_type = 'daily_report' AND entity_id = ?`, [req.params.docId, report.id]);
+    if (!doc || !String(doc.mime_type).startsWith('image/')) return res.status(404).json({ success: false, message: 'الصورة غير موجودة' });
+    res.set('Content-Type', doc.mime_type);
+    res.set('Content-Disposition', "inline; filename*=UTF-8''" + encodeURIComponent(doc.file_name));
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.set('Cache-Control', 'private, max-age=3600');
+    res.send(Buffer.from(doc.content_base64, 'base64'));
+  } catch (err) {
+    res.status(500).json({ success: false, message: 'تعذر عرض الصورة' });
+  }
+});
+
 router.post('/:projectId/daily-reports', async (req, res) => {
   try {
     const projectId = req.params.projectId;
@@ -1992,10 +2246,17 @@ router.post('/:projectId/daily-reports', async (req, res) => {
       report_no, date, weather = 'مشمس ومناسب للعمل', temperature, manpower_count = 0,
       manpower_details, equipment_summary, equipment_details, work_performed, materials_received,
       materials_details, safety_notes, delays_obstacles, site_engineer, notes,
-      photos, gps_lat, gps_lng, status = 'معتمد', approved_by
+      photos, gps_lat, gps_lng, status = 'معتمد', approved_by, daily_progress_pct, next_day_plan, site_photos
     } = req.body;
 
     if (!work_performed) return res.status(400).json({ success: false, message: 'بيان الأعمال المنفذة مطلوب' });
+    const progressPct = daily_progress_pct === undefined || daily_progress_pct === null || daily_progress_pct === '' ? null : Number(daily_progress_pct);
+    if (progressPct !== null && (!Number.isFinite(progressPct) || progressPct < 0 || progressPct > 100)) return res.status(400).json({ success: false, message: 'نسبة التقدم اليومية يجب أن تكون بين 0 و100' });
+    // صور الموقع: تُفحص قبل إنشاء التقرير (صور فقط، حتى 10 صور و10 ميجابايت للصورة)
+    const { validateDocuments, saveDocuments } = require('../services/supportingDocumentService');
+    let photoDocs = [];
+    try { photoDocs = validateDocuments(site_photos); } catch (e) { return res.status(400).json({ success: false, message: e.message }); }
+    if (photoDocs.some(d => !d.mime.startsWith('image/'))) return res.status(400).json({ success: false, message: 'صور الموقع يجب أن تكون صوراً (PNG أو JPG أو WEBP)' });
 
     const countRes = await get('SELECT COUNT(*) as cnt FROM project_daily_reports WHERE project_id = ?', [projectId]);
     const autoNo = report_no || `DR-${new Date().getFullYear()}-${String((countRes.cnt || 0) + 1).padStart(3, '0')}`;
@@ -2010,18 +2271,21 @@ router.post('/:projectId/daily-reports', async (req, res) => {
         project_id, report_no, date, weather, temperature, manpower_count,
         manpower_details, equipment_summary, equipment_details, work_performed,
         materials_received, materials_details, safety_notes, delays_obstacles,
-        site_engineer, notes, photos, gps_lat, gps_lng, status, approved_by, approved_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        site_engineer, notes, photos, gps_lat, gps_lng, status, approved_by, approved_at, daily_progress_pct, next_day_plan
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       projectId, autoNo, date || new Date().toISOString().split('T')[0], weather, temperature || null, Number(manpower_count) || 0,
       jsonManpower, equipment_summary || null, jsonEquipment, work_performed,
       materials_received || null, jsonMaterials, safety_notes || null, delays_obstacles || null,
       site_engineer || 'م. الموقع', notes || null, jsonPhotos,
       gps_lat ? Number(gps_lat) : null, gps_lng ? Number(gps_lng) : null,
-      status || 'معتمد', approved_by || null, status === 'معتمد' ? new Date().toISOString() : null
+      status || 'معتمد', approved_by || null, status === 'معتمد' ? new Date().toISOString() : null,
+      progressPct, next_day_plan ? String(next_day_plan) : null
     ]);
 
+    if (photoDocs.length) await saveDocuments({ get, run }, 'daily_report', Number(result.lastInsertRowid), site_photos);
     const created = await get('SELECT * FROM project_daily_reports WHERE id = ?', [result.lastInsertRowid]);
+    created.site_photos = await reportPhotos(created.id);
     res.json({ success: true, message: 'تم توثيق التقرير اليومي للموقع بنجاح', data: created });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -2076,7 +2340,7 @@ router.put('/:projectId/daily-reports/:id', async (req, res) => {
       site_engineer, notes, jsonPhotos,
       gps_lat !== undefined ? Number(gps_lat) : null, gps_lng !== undefined ? Number(gps_lng) : null,
       status, approved_by, id, projectId
-    ]);
+    ].map(v => v === undefined ? null : v)); // node:sqlite لا يقبل undefined: الحقول غير المرسلة تبقى كما هي عبر COALESCE
 
     const updated = await get('SELECT * FROM project_daily_reports WHERE id = ?', [id]);
     res.json({ success: true, message: 'تم تحديث التقرير اليومي بنجاح', data: updated });
@@ -2105,7 +2369,9 @@ router.put('/:projectId/daily-reports/:id/approve', async (req, res) => {
 
 router.delete('/:projectId/daily-reports/:id', async (req, res) => {
   try {
+    const existing = await get('SELECT id FROM project_daily_reports WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
     await run('DELETE FROM project_daily_reports WHERE id = ? AND project_id = ?', [req.params.id, req.params.projectId]);
+    if (existing) await run("DELETE FROM supporting_documents WHERE entity_type = 'daily_report' AND entity_id = ?", [existing.id]);
     res.json({ success: true, message: 'تم حذف التقرير اليومي بنجاح' });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -2130,7 +2396,7 @@ router.post('/:projectId/weekly-reports', async (req, res) => {
     const {
       report_no, week_no = 1, date_from, date_to, planned_progress_pct = 0,
       actual_progress_pct = 0, achievements_summary, next_week_plan,
-      critical_issues, prepared_by, approved_by, notes
+      critical_issues, prepared_by, approved_by, notes, delayed_works
     } = req.body;
 
     if (!achievements_summary) return res.status(400).json({ success: false, message: 'ملخص إنجازات الأسبوع مطلوب' });
@@ -2142,19 +2408,15 @@ router.post('/:projectId/weekly-reports', async (req, res) => {
       INSERT INTO project_weekly_reports (
         project_id, report_no, week_no, date_from, date_to,
         planned_progress_pct, actual_progress_pct, achievements_summary,
-        next_week_plan, critical_issues, prepared_by, approved_by, notes
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        next_week_plan, critical_issues, prepared_by, approved_by, notes, delayed_works
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       projectId, autoNo, Number(week_no) || 1, date_from || new Date().toISOString().split('T')[0],
       date_to || new Date().toISOString().split('T')[0], Number(planned_progress_pct) || 0,
-      Number(actual_progress_pct) || 0, achievements_summary, next_week_plan,
-      critical_issues, prepared_by, approved_by, notes
+      // node:sqlite لا يقبل undefined: الحقول الاختيارية الفارغة تُحفظ NULL
+      Number(actual_progress_pct) || 0, achievements_summary, next_week_plan ?? null,
+      critical_issues ?? null, prepared_by ?? null, approved_by ?? null, notes ?? null, delayed_works ?? null
     ]);
-
-    // تحديث نسبة إنجاز المشروع إذا تم إدخالها
-    if (actual_progress_pct > 0) {
-      await run('UPDATE projects SET progress_percentage = ? WHERE id = ?', [Number(actual_progress_pct), projectId]);
-    }
 
     const created = await get('SELECT * FROM project_weekly_reports WHERE id = ?', [result.lastInsertRowid]);
     res.json({ success: true, message: 'تم حفظ واعتماد التقرير الأسبوعي بنجاح', data: created });
@@ -2344,7 +2606,7 @@ router.post('/:projectId/settlement', async (req, res) => {
 
     // إذا كانت المخالصة معتمدة ومغلقة، نقوم بتحديث حالة المشروع إلى completed
     if (status === 'مغلق ومصفى' || status === 'معتمد وموقع') {
-      await run("UPDATE projects SET status = 'completed', progress_percentage = 100 WHERE id = ?", [projectId]);
+      await run("UPDATE projects SET status = 'completed' WHERE id = ?", [projectId]);
     }
 
     const saved = await get('SELECT * FROM project_final_settlements WHERE project_id = ?', [projectId]);

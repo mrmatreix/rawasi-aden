@@ -13,8 +13,8 @@
   <div class="app-container">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
       <div>
-        <h2 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF;">مركز الإشعارات</h2>
-        <p style="font-size: 0.8rem; color: var(--text-muted);">تحديثات المستخلصات، الدفعات، وأنشطة المشاريع</p>
+        <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main);">مركز الإشعارات</h2>
+        <p style="font-size: 0.8rem; color: var(--text-muted);">تحديثات طلبات الخدمات والمستخلصات والدفعات والمشاريع</p>
       </div>
       <button onclick="markAllAsRead()" class="btn btn-secondary btn-sm" style="white-space: nowrap;">
         <i class="fa-solid fa-check-double"></i> قراءة الكل
@@ -74,7 +74,9 @@
         let iconColor = 'var(--gold)';
         let bg = 'rgba(212, 175, 55, 0.15)';
 
-        if (n.type === 'ipc_issued') {
+        if (n.reference_type === 'service_request') {
+          icon = 'fa-file-signature';
+        } else if (n.type === 'ipc_issued') {
           icon = 'fa-file-invoice-dollar';
           iconColor = '#F59E0B';
           bg = 'rgba(245, 158, 11, 0.15)';
@@ -88,20 +90,21 @@
           bg = 'rgba(59, 130, 246, 0.15)';
         }
 
+        const refType=['invoice','payment','project','service_request'].includes(n.reference_type) ? n.reference_type : '';
         return `
-          <div class="card" style="${!n.is_read ? 'border-color: rgba(212, 175, 55, 0.4); background: rgba(28, 43, 74, 0.9);' : ''} cursor: pointer;" onclick="handleNotifClick(${n.id}, '${n.reference_type}', ${n.reference_id})">
+          <div class="card" style="${!n.is_read ? 'border-color: rgba(212, 175, 55, 0.4); background: var(--bg-input);' : ''} cursor: pointer;" onclick="handleNotifClick(${Number(n.id)}, '${refType}', ${Number(n.reference_id)})">
             <div style="display: flex; gap: 12px; align-items: flex-start;">
               <div style="width: 40px; height: 40px; border-radius: 12px; background: ${bg}; display: flex; align-items: center; justify-content: center; color: ${iconColor}; font-size: 1.1rem; flex-shrink: 0;">
                 <i class="fa-solid ${icon}"></i>
               </div>
               <div style="flex: 1;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                  <h4 style="font-size: 0.95rem; font-weight: bold; color: #FFFFFF;">${n.title}</h4>
+                  <h4 style="font-size: 0.95rem; font-weight: bold; color: var(--text-main);">${ClientApp.escape(n.title)}</h4>
                   ${!n.is_read ? '<span style="width: 8px; height: 8px; border-radius: 50%; background: var(--gold);"></span>' : ''}
                 </div>
-                <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 6px;">${n.body}</p>
+                <p style="font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 6px;">${ClientApp.escape(n.body)}</p>
                 <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.7rem; color: var(--text-muted);">
-                  <span>${n.project_name ? `<i class="fa-solid fa-city"></i> ${n.project_name}` : ''}</span>
+                  <span>${n.project_name ? `<i class="fa-solid fa-city"></i> ${ClientApp.escape(n.project_name)}` : ''}</span>
                   <span>${ClientApp.formatDate(n.created_at)}</span>
                 </div>
               </div>
@@ -122,6 +125,8 @@
           window.location.href = 'invoices.html';
         } else if (refType === 'payment') {
           window.location.href = 'payments.html';
+        } else if (refType === 'service_request' && refId) {
+          window.location.href = 'service-requests.html#request-' + refId;
         } else if (refType === 'project' && refId) {
           window.location.href = `project-details.html?id=${refId}`;
         }

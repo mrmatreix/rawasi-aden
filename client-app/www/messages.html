@@ -13,7 +13,7 @@
   <div class="app-container">
     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
       <div>
-        <h2 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF;">التواصل والمراسلات</h2>
+        <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main);">التواصل والمراسلات</h2>
         <p style="font-size: 0.8rem; color: var(--text-muted);">قناة مباشرة للتواصل الرسمي مع إدارة شركة رواسي عدن</p>
       </div>
       <button onclick="openNewMessageModal()" class="btn btn-primary btn-sm" style="white-space: nowrap;">
@@ -22,6 +22,9 @@
     </div>
 
     <!-- Messages Container -->
+    <div class="portal-actions card">
+      <a class="btn btn-secondary" href="service-requests.html"><i class="fa-regular fa-comments" aria-hidden="true"></i> محادثات طلبات الخدمات</a>
+    </div>
     <div id="messagesContainer">
       <div class="sk-list" role="status" aria-busy="true" aria-label="جاري تحميل الرسائل"><div class="sk-card"><div class="sk-row"><span class="sk-line lg w-40"></span><span class="sk-line w-30"></span></div><span class="sk-line w-80"></span><span class="sk-line w-60"></span></div><div class="sk-card"><div class="sk-row"><span class="sk-line lg w-40"></span><span class="sk-line w-30"></span></div><span class="sk-line w-80"></span><span class="sk-line w-60"></span></div><div class="sk-card"><div class="sk-row"><span class="sk-line lg w-40"></span><span class="sk-line w-30"></span></div><span class="sk-line w-80"></span><span class="sk-line w-60"></span></div></div>
     </div>
@@ -31,7 +34,7 @@
   <div id="newMessageModal" class="modal-overlay">
     <div class="modal-box">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <h3 style="font-size: 1.15rem; font-weight: bold; color: #FFFFFF;">إرسال رسالة جديدة للإدارة</h3>
+        <h3 style="font-size: 1.15rem; font-weight: bold; color: var(--text-main);">إرسال رسالة جديدة للإدارة</h3>
         <button onclick="closeNewMessageModal()" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1.2rem;">
           <i class="fa-solid fa-xmark"></i>
         </button>
@@ -147,36 +150,36 @@
         if (m.status === 'closed') { statusBadge = 'badge-active'; statusText = 'مغلقة'; }
 
         return `
-          <div class="card">
+          <article class="card portal-thread">
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
               <div>
-                <span style="font-size: 0.72rem; color: var(--gold); font-weight: bold;">${m.project_name || 'استفسار عام'}</span>
-                <h4 style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin: 2px 0;">${m.subject}</h4>
+                <span style="font-size: 0.72rem; color: var(--gold); font-weight: bold;">${ClientApp.escape(m.project_name || 'استفسار عام')}</span>
+                <h4 style="font-size: 1.05rem; font-weight: 800; color: var(--text-main); margin: 2px 0;">${ClientApp.escape(m.subject)}</h4>
                 <div style="font-size: 0.72rem; color: var(--text-muted);">${ClientApp.formatDate(m.created_at)}</div>
               </div>
               <span class="badge ${statusBadge}">${statusText}</span>
             </div>
 
-            <div style="background: var(--bg-input); padding: 12px; border-radius: 12px; border: 1px solid var(--border); font-size: 0.85rem; color: var(--text-main); line-height: 1.6; margin: 10px 0;">
-              ${m.body}
+            <div class="sr-msg mine portal-message">
+              ${ClientApp.escape(m.body)}
             </div>
 
             ${m.reply_body ? `
-              <div style="background: rgba(212, 175, 55, 0.08); border: 1px solid rgba(212, 175, 55, 0.3); border-radius: 12px; padding: 12px; margin-top: 10px;">
+              <div class="sr-msg theirs portal-message">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
                   <span style="font-size: 0.75rem; color: var(--gold); font-weight: bold;">
                     <i class="fa-solid fa-reply"></i> رد إدارة رواسي عدن:
                   </span>
                   <span style="font-size: 0.7rem; color: var(--text-muted);">${ClientApp.formatDate(m.replied_at)}</span>
                 </div>
-                <p style="font-size: 0.85rem; color: #FFFFFF; line-height: 1.5;">${m.reply_body}</p>
+                <p style="font-size: 0.85rem; color: var(--text-main); line-height: 1.5;">${ClientApp.escape(m.reply_body)}</p>
               </div>
             ` : `
               <div style="font-size: 0.72rem; color: var(--text-muted); text-align: left;">
                 <i class="fa-solid fa-clock"></i> بانتظار رد الفريق الهندسي
               </div>
             `}
-          </div>
+          </article>
         `;
       }).join('');
     }

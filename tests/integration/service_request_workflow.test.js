@@ -12,18 +12,95 @@ test('manager approval and client response apply to the correct quote and accoun
   const clientToken=id=>jwt.sign({id,client_id:client,type:'client'},clientSecret), base='http://127.0.0.1:'+server.address().port;
   async function api(url,token,method='GET',body){const res=await fetch(base+url,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});return {status:res.status,data:await res.json(),cookie:res.headers.get('set-cookie')};}
   const adminPath='/api/admin/client-users/service-requests/'+request, portal='/api/client-portal';
+  const catalogPath='/api/admin/client-users/service-requests/pricing-catalog';
+  const service=(await db.run("INSERT INTO engineering_services(code,title,is_active) VALUES ('S-TEST','صيانة المكيفات',1)")).lastInsertRowid;
+  const item=(await db.run("INSERT INTO service_request_items(request_id,service_id,service_title,quantity) VALUES (?,?,'صيانة المكيفات',2)",[request,service])).lastInsertRowid;
+  const rate=unit_price=>api(catalogPath,internal,'POST',{service_id:service,title:'صيانة الوحدة',unit:'مكيف',unit_price,ceiling:80,currency:'YER'});
+  assert.equal((await rate(81)).status,400);
+  const firstRate=await rate(50); assert.equal(firstRate.status,201,JSON.stringify(firstRate.data));
+  const queuePath='/api/admin/client-users/service-requests/work-queue';
+  const intake=(await db.run("INSERT INTO service_requests(request_no,client_name,phone,status) VALUES ('QUE-TEST','Intake','123','new')")).lastInsertRowid;
+  const queue=await api(queuePath,internal);
+  assert.equal(queue.status,200);
+  assert.ok(queue.data.actions.some(x=>x.id===intake&&x.action==='assign'));
+  assert.ok(queue.data.actions.some(x=>x.id===request&&x.action==='pricing'));
+  assert.ok(queue.data.unassigned_new>=1);
+  await db.run('INSERT INTO settings(key,value) VALUES (?,?)',['service_request_archive_'+intake,'1']);
+  const archivedQueue=await api(queuePath,internal);
+  assert.equal(archivedQueue.data.unassigned_new,queue.data.unassigned_new-1);
+  assert.equal(archivedQueue.data.actions.some(x=>x.id===intake),false);
+  const publicEstimator=portal+'/services/requests/estimate';
+  const estimateItems=[{service_id:service,quantity:2},{custom:true}];
+  const estimate=await api(publicEstimator,null,'POST',{items:estimateItems});
+  assert.equal(estimate.status,200);
+  assert.deepEqual(estimate.data.estimate.lines.map(line=>line.total),[100,null]);
+  assert.equal(estimate.data.estimate.pending,1);
+  assert.equal((await api(publicEstimator,null,'POST',{items:[{service_id:service,quantity:-1}]})).status,400);
+  const unpricedEstimate=await api(publicEstimator,null,'POST',{items:[{custom:true}]});
+  assert.equal(unpricedEstimate.status,200);
+  assert.equal(unpricedEstimate.data.estimate.amount,null);
+  assert.equal(unpricedEstimate.data.estimate.pending,1);
+  const ambiguousService=(await db.run("INSERT INTO engineering_services(code,title,is_active) VALUES ('ESTIMATE-AMBIG','Multiple tariffs',1)")).lastInsertRowid;
+  for(const [title,unit_price] of [['Basic',30],['Advanced',50]]){
+    assert.equal((await api(catalogPath,internal,'POST',{service_id:ambiguousService,title,unit:'unit',unit_price,ceiling:80,currency:'YER'})).status,201);
+  }
+  const ambiguousEstimate=await api(publicEstimator,null,'POST',{items:[{service_id:ambiguousService,quantity:3}]});
+  assert.equal(ambiguousEstimate.status,200);
+  assert.equal(ambiguousEstimate.data.estimate.lines[0].total,null);
+  assert.equal(ambiguousEstimate.data.estimate.pending,1);
+  const fractionalEstimate=await api(publicEstimator,null,'POST',{items:[{service_id:service,quantity:'1.250',unit_price:1}]});
+  assert.equal(fractionalEstimate.data.estimate.amount,62.5);
+  const incompleteEstimate=await api(publicEstimator,null,'POST',{items:[{service_id:service}]});
+  assert.equal(incompleteEstimate.data.estimate.amount,null);
+  assert.equal((await api(publicEstimator,null,'POST',{items:[{service_id:999999,quantity:1}]})).status,400);
+  assert.equal((await api(portal+'/services/requests',null,'POST',{client_name:'Invalid budget',phone:'777000001',estimated_budget:'-20',request_items:[estimateItems[0]]})).status,400);
+  const estimateSubmission=await api(portal+'/services/requests',null,'POST',{
+    client_name:'Estimate test',phone:'777000001',estimated_budget:'٧٥',initial_estimate_json:'{"amount":999}',
+    request_items:[estimateItems[0],{custom_description:'Site assessment',quantity:1}]
+  });
+  assert.equal(estimateSubmission.status,200,JSON.stringify(estimateSubmission.data));
+  const estimateRow=await db.get('SELECT estimated_budget,initial_estimate_json,quoted_amount FROM service_requests WHERE id=?',[estimateSubmission.data.data.request_id]);
+  assert.equal(estimateRow.estimated_budget,75);
+  assert.equal(JSON.parse(estimateRow.initial_estimate_json).amount,100);
+  assert.equal(estimateRow.quoted_amount,null);
+  const lines=[{item_id:item,catalog_id:firstRate.data.id}];
+  const preview=await api(adminPath+'/pricing-preview',internal,'POST',{lines});
+  assert.equal(preview.data.amount,100,JSON.stringify(preview.data));
+  assert.equal((await api(adminPath+'/quote',internal,'POST',{details:'test',duration:'week',lines,amount:1})).status,400);
   let track=await api(portal+'/services/requests/track?request_no=SR-TEST-1&verification_code=123456');assert.equal(track.data.request.quoted_amount,null);assert.equal(track.data.request.admin_notes,undefined);
   assert.equal((await api(adminPath,internal,'PUT',{status:'quoted'})).status,409);
   assert.equal((await api(adminPath+'/convert-to-project',internal,'POST',{})).status,409);
-  let sent=await api(adminPath+'/quote',internal,'POST',{details:'بند، كمية 2، سعر 50',duration:'أسبوع',amount:100});assert.equal(sent.status,200,JSON.stringify(sent.data));
+  const streamController=new AbortController();
+  let sent;
+  try {
+    const stream=await fetch(base+'/api/admin/client-users/service-requests/notification-stream',{headers:{Cookie:'rawasi_token='+internal},signal:streamController.signal});
+    assert.equal(stream.status,200);
+    const reader=stream.body.getReader(),decoder=new TextDecoder();
+    const next=async()=>{
+      const timer=setTimeout(()=>streamController.abort(),3000);
+      try { assert.match(decoder.decode((await reader.read()).value),/event: refresh/); }
+      finally { clearTimeout(timer); }
+    };
+    await next();
+    sent=await api(adminPath+'/quote',internal,'POST',{details:'بند، كمية 2، سعر 50',duration:'أسبوع',lines});
+    assert.equal(sent.status,200,JSON.stringify(sent.data));
+    await next();
+  } finally { streamController.abort(); }
+  assert.equal(sent.data.request_status,'pending_manager');
+  assert.equal(sent.data.request_no,'SR-TEST-1');
+  assert.ok((await api('/api/admin/client-users/service-requests/alerts',internal)).data.alerts.some(r=>r.id===request));
+  assert.ok(await db.get("SELECT id FROM notifications WHERE request_id=? AND user_id=? AND event_type='quote_submitted'",[request,admin]));
   const pending=(await db.get('SELECT id FROM service_request_quotes WHERE request_id=?',[request])).id;
   assert.equal((await api(portal+'/my-service-requests',clientToken(owner))).data.requests[0].quote,null);
   assert.equal((await api(adminPath+'/manager-decision',internal,'POST',{decision:'approve',quote_id:pending})).status,200);
-  let own=await api(portal+'/my-service-requests',clientToken(owner));assert.equal(own.data.requests[0].quote.id,pending);
+  let own=await api(portal+'/my-service-requests',clientToken(owner));assert.equal(own.data.requests[0].quote.id,pending);assert.equal(JSON.parse(own.data.requests[0].quote.lines_json)[0].total,100);
+  assert.ok(await db.get("SELECT id FROM client_notifications WHERE reference_type='service_request' AND reference_id=? AND client_user_id=?",[request,owner]));
   assert.equal((await api(portal+'/my-service-requests/'+request+'/response',clientToken(other),'POST',{decision:'accept',quote_id:pending})).status,404);
   assert.equal((await api(portal+'/my-service-requests/'+request+'/response',clientToken(owner),'POST',{decision:'changes',quote_id:pending,note:'تعديل الكمية'})).status,200);
   assert.equal((await api(portal+'/my-service-requests/'+request+'/response',clientToken(owner),'POST',{decision:'accept',quote_id:pending})).status,409);
-  assert.equal((await api(adminPath+'/quote',internal,'POST',{details:'كمية معدلة',duration:'أسبوعان',amount:150})).status,200);
+  const secondRate=await rate(75);assert.equal(secondRate.status,201);
+  assert.equal((await api(adminPath+'/pricing-preview',internal,'POST',{lines})).status,409);
+  assert.equal((await api(adminPath+'/quote',internal,'POST',{details:'عرض معدل',duration:'أسبوعان',lines:[{item_id:item,catalog_id:secondRate.data.id}]})).status,200);
   const second=(await db.get('SELECT id FROM service_request_quotes WHERE request_id=? ORDER BY version DESC',[request])).id;
   assert.equal((await api(adminPath+'/manager-decision',internal,'POST',{decision:'approve',quote_id:second})).status,200);
   assert.equal((await api(portal+'/my-service-requests/'+request+'/response',clientToken(owner),'POST',{decision:'accept',quote_id:pending})).status,409);
@@ -44,10 +121,14 @@ test('manager approval and client response apply to the correct quote and accoun
   assert.equal((await db.get('SELECT COUNT(*) AS n FROM projects WHERE code=?',['PRJ-SR-'+failed])).n,0);
 
   assert.equal((await api('/api/admin/client-users/service-request-supervisor',internal,'PUT',{supervisor_id:admin})).status,200);
-  assert.equal((await api('/api/admin/client-users/guest-access-settings',internal,'PUT',{days:7})).status,200);
+  assert.equal((await api('/api/admin/client-users/guest-access-settings',internal)).data.days,90);
   assert.equal((await api('/api/admin/client-users/guest-access-settings',internal,'PUT',{days:0})).status,400);
-  const service=(await db.run("INSERT INTO engineering_services(code,title,is_active) VALUES ('S-TEST','Synthetic service',1)")).lastInsertRowid;
-  const submitted=await api(portal+'/services/requests',null,'POST',{client_name:'Guest test',phone:'777000000',service_ids:[service]});
+  const submitted=await api(portal+'/services/requests',null,'POST',{
+    client_name:'Guest test', phone:'777000000', email:'guest-project@example.com',
+    project_name:'مشروع الزائر', project_type:'سكني', location:'عدن - المنصورة',
+    description:'تشطيبات الدور الأول', expected_start_date:'2095-01-03', notes:'التنسيق قبل الزيارة',
+    service_ids:[service]
+  });
   assert.equal(submitted.status,200,JSON.stringify(submitted.data));assert.match(submitted.data.data.verification_code,/^[a-f0-9]{28}$/);
   const guest=submitted.data.data.request_id, code=submitted.data.data.verification_code, number=submitted.data.data.request_no;
   const uploadDir=path.join(require('../../server/config/environment').storage.uploads,'service_requests');fs.mkdirSync(uploadDir,{recursive:true});
@@ -55,12 +136,36 @@ test('manager approval and client response apply to the correct quote and accoun
   await db.run('UPDATE service_requests SET attachments=? WHERE id=?',[JSON.stringify([{fileName:imageName,diskFileName:imageName,url:'/uploads/service_requests/'+imageName,size:imageBytes.length}]),guest]);
   const imageResponse=await fetch(base+'/uploads/service_requests/'+imageName,{headers:{Authorization:'Bearer '+internal}});assert.equal(imageResponse.status,200);assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()),imageBytes);
   assert.equal((await fetch(base+'/uploads/service_requests/'+imageName)).status,401);
-  assert.match(submitted.cookie,/HttpOnly/i); assert.match(submitted.cookie,/Max-Age=604800/i);
-  const guestSession=await fetch(base+portal+'/services/requests/guest-session',{headers:{Cookie:submitted.cookie.split(';')[0]}});
-  assert.equal(guestSession.status,200); assert.equal((await guestSession.json()).request_no,number);
-  assert.equal((await fetch(base+portal+'/services/requests/guest-session',{headers:{Cookie:'rawasi_guest_request=invalid'}})).status,401);
-  const expired=jwt.sign({type:'guest_request',request_no:number,verification_code:code},clientSecret,{expiresIn:-1});
-  assert.equal((await fetch(base+portal+'/services/requests/guest-session',{headers:{Cookie:'rawasi_guest_request='+expired}})).status,401);
+  assert.equal(submitted.cookie,null);
+  const savedEndpoint=base+portal+'/services/requests/guest-session';
+  const trackEndpoint=base+portal+'/services/requests/track';
+  const json={'Content-Type':'application/json'};
+  const remember=()=>fetch(savedEndpoint,{method:'POST',headers:json,body:JSON.stringify({request_no:number,verification_code:code})});
+  const saved=await remember();
+  assert.equal(saved.status,201);
+  assert.match(saved.headers.get('set-cookie'),/HttpOnly/i);
+  assert.match(saved.headers.get('set-cookie'),/Max-Age=7776000/i);
+  const cookie=saved.headers.get('set-cookie').split(';')[0];
+  const metadata=await saved.json();
+  assert.equal(metadata.request_no,number);
+  assert.equal(metadata.verification_code,undefined);
+  assert.ok(Math.abs(Date.parse(metadata.expires_at)-Date.now()-90*86400000)<5000);
+  const savedStatus=()=>fetch(savedEndpoint,{headers:{Cookie:cookie}});
+  const guestSession=await savedStatus();assert.equal(guestSession.status,200);
+  assert.equal((await guestSession.json()).verification_code,undefined);
+  const savedTrack=await fetch(trackEndpoint,{method:'POST',headers:{...json,Cookie:cookie},body:'{}'});
+  assert.equal(savedTrack.status,200);assert.equal((await savedTrack.json()).request.request_no,number);
+  assert.equal((await fetch(savedEndpoint,{headers:{Cookie:'rawasi_guest_request=invalid'}})).status,401);
+  const removed=await fetch(savedEndpoint,{method:'DELETE',headers:{Cookie:cookie}});
+  assert.equal(removed.status,200);assert.match(removed.headers.get('set-cookie'),/Expires=Thu, 01 Jan 1970/i);
+  assert.equal((await savedStatus()).status,401);
+  assert.equal((await fetch(trackEndpoint,{method:'POST',headers:{...json,Cookie:cookie},body:'{}'})).status,400);
+  assert.equal((await api(portal+'/services/requests/track',null,'POST',{request_no:number,verification_code:code})).status,200);
+  const restored=await remember();
+  const expiredCookie=restored.headers.get('set-cookie').split(';')[0];
+  const hash=require('node:crypto').createHash('sha256').update(expiredCookie.split('=')[1]).digest('hex');
+  await db.run('UPDATE guest_request_sessions SET expires_at=? WHERE token_hash=?',[Date.now()-1,hash]);
+  assert.equal((await fetch(savedEndpoint,{headers:{Cookie:expiredCookie}})).status,401);
   const staffMessage=await api('/api/admin/client-users/service-requests/'+guest+'/message',internal,'POST',{message:'رسالة خاصة قبل الاعتماد'});assert.equal(staffMessage.status,200);
   let visible=await api(portal+'/services/requests/track?request_no='+number+'&verification_code='+code);assert.equal(visible.data.request.messages.some(m=>m.message==='رسالة خاصة قبل الاعتماد'),false);
   const pendingMessage=await db.get("SELECT id FROM service_request_events WHERE request_id=? AND event_type='message_pending_approval'",[guest]);
@@ -75,6 +180,16 @@ test('manager approval and client response apply to the correct quote and accoun
   assert.equal((await api('/api/auth/staff-access',supervisorToken)).status,200);
   assert.equal((await api('/api/auth/staff-access',staffToken)).status,403);
   await db.run('UPDATE users SET password_hash=?,two_factor_enabled=0 WHERE id=?',[require('bcryptjs').hashSync('test-password-123',4),supervisorId]);
+  const profile=await api('/api/auth/me',supervisorToken);
+  assert.equal(profile.status,200);
+  assert.equal(profile.data.user.username,'app-supervisor');
+  assert.equal(profile.data.user.two_factor_enabled,false);
+  assert.equal(profile.data.user.two_factor_pin,undefined);
+  assert.deepEqual((await api(queuePath,supervisorToken)).data,{success:true,actions:[],unassigned_new:null});
+  await db.run('UPDATE users SET two_factor_enabled=1 WHERE id=?',[supervisorId]);
+  assert.equal((await api('/api/auth/me',supervisorToken)).data.user.two_factor_enabled,true);
+  await db.run('UPDATE users SET two_factor_enabled=0 WHERE id=?',[supervisorId]);
+  assert.equal((await api('/api/admin/client-users/service-request-supervisor',supervisorToken)).status,403);
   const supervisorLogin=await api('/api/auth/login',null,'POST',{username:'app-supervisor',password:'test-password-123'});assert.equal(supervisorLogin.status,200);assert.ok(supervisorLogin.data.token);
   assert.equal((await api('/api/users',supervisorToken)).status,403);
   assert.equal((await api('/api/admin/client-users/service-requests/'+guest,supervisorToken)).status,404);
@@ -151,7 +266,21 @@ test('manager approval and client response apply to the correct quote and accoun
   assert.equal(missingQuote.status,409);assert.match(missingQuote.data.message,/لا يوجد عرض سعر/);
 
   assert.equal((await api(guestAdmin,internal,'PUT',{status:'pricing',assigned_to:admin,admin_notes:'تمت مراجعة الكميات'})).status,200);
-  assert.equal((await api(guestAdmin+'/quote',internal,'POST',{details:'أعمال بناء',duration:'أسبوع',amount:42})).status,200);
+  const guestItem=await db.get('SELECT id,quantity FROM service_request_items WHERE request_id=?',[guest]);assert.equal(guestItem.quantity,null);
+  const guestRate=await rate(42);assert.equal(guestRate.status,201);
+  assert.equal((await api(guestAdmin+'/pricing-preview',internal,'POST',{lines:[{item_id:guestItem.id,catalog_id:guestRate.data.id}]})).status,409);
+  await db.run('UPDATE service_requests SET assigned_to=? WHERE id=?',[supervisorId,guest]);
+  assert.equal((await api(guestAdmin+'/clarification',supervisorToken,'POST',{action:'open',note:''})).status,400);
+  assert.equal((await api(guestAdmin+'/clarification',supervisorToken,'POST',{action:'open',note:'كم عدد الوحدات؟'})).status,200);
+  assert.equal((await api(guestAdmin+'/message',supervisorToken,'POST',{message:'طلب توضيح'})).status,403);
+  assert.equal((await api(guestAdmin+'/message',staffToken,'POST',{message:'يرجى تأكيد الكمية'})).status,200);
+  assert.equal((await api(guestAdmin+'/clarification',staffToken,'POST',{action:'resolve',note:'تأكيد'})).status,409);
+  assert.equal((await api(portal+'/services/requests/guest-message',null,'POST',{request_no:number,verification_code:code,message:'الكمية وحدة واحدة',quantities:[{item_id:guestItem.id,quantity:'١'}]})).status,200);
+  assert.equal((await api(guestAdmin+'/clarification',staffToken,'POST',{action:'resolve',note:'الكمية مؤكدة'})).data.status,'under_review');
+  assert.ok(await db.get("SELECT id FROM notifications WHERE request_id=? AND user_id=? AND event_type='clarification_resolved'",[guest,supervisorId]));
+  assert.equal((await api(guestAdmin,supervisorToken,'PUT',{status:'pricing',admin_notes:'الكمية مؤكدة'})).status,200);
+  await db.run('UPDATE service_requests SET assigned_to=? WHERE id=?',[admin,guest]);
+  assert.equal((await api(guestAdmin+'/quote',internal,'POST',{details:'أعمال بناء',duration:'أسبوع',lines:[{item_id:guestItem.id,catalog_id:guestRate.data.id}]})).status,200);
   const guestQuote=(await db.get('SELECT id FROM service_request_quotes WHERE request_id=?',[guest])).id;
   let guestTrack=await fetch(base+portal+'/services/requests/track?request_no='+number+'&verification_code='+code);
   assert.equal(guestTrack.headers.get('cache-control'),'no-store');assert.equal((await guestTrack.json()).request.quote,null);
@@ -161,6 +290,68 @@ test('manager approval and client response apply to the correct quote and accoun
   const guestAfterApproval=await guestTrack.json();assert.equal(guestAfterApproval.request.quote.id,guestQuote);assert.equal(Number(guestAfterApproval.request.quote.amount),42);assert.equal(guestAfterApproval.request.status,'quoted');
 
   assert.equal((await api(portal+'/services/requests/guest-response',null,'POST',{request_no:number,verification_code:'123456',decision:'accept',quote_id:guestQuote})).status,400);
-  assert.equal((await api(portal+'/services/requests/guest-response',null,'POST',{request_no:number,verification_code:code,decision:'accept',quote_id:guestQuote})).status,200);
+  assert.equal(await db.get('SELECT id FROM projects WHERE code=?',['PRJ-SR-'+guest]),null);
+  const acceptGuestQuote = () => api(portal+'/services/requests/guest-response',null,'POST',{
+    request_no:number, verification_code:code, decision:'accept', quote_id:guestQuote
+  });
+  const guestCenterCode = 'CC-SR-'+guest;
+  const clientsBeforeAcceptance = (await db.get('SELECT COUNT(*) AS n FROM clients')).n;
+  await db.run('INSERT INTO cost_centers(code,name) VALUES (?,?)',[guestCenterCode,'اختبار فشل إنشاء المشروع']);
+  const { convertAcceptedRequest } = require('../../server/services/serviceRequestConversionService');
+  await assert.rejects(db.transaction(async tx => {
+    await tx.run("UPDATE service_requests SET status='client_accepted' WHERE id=?",[guest]);
+    await tx.run("UPDATE service_request_quotes SET state='accepted' WHERE id=?",[guestQuote]);
+    await convertAcceptedRequest(tx, guest, { type:'guest', id:null });
+  }), /cost_centers.code/);
+  assert.equal((await db.get('SELECT status FROM service_requests WHERE id=?',[guest])).status,'quoted');
+  assert.equal((await db.get('SELECT state FROM service_request_quotes WHERE id=?',[guestQuote])).state,'sent');
+  assert.equal(await db.get('SELECT id FROM projects WHERE code=?',['PRJ-SR-'+guest]),null);
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM clients')).n,clientsBeforeAcceptance);
+  await db.run('DELETE FROM cost_centers WHERE code=?',[guestCenterCode]);
+  const guestResponses = await Promise.all([acceptGuestQuote(), acceptGuestQuote()]);
+  assert.deepEqual(guestResponses.map(response => response.status).sort(), [200,409]);
+  const accepted = guestResponses.find(response => response.status === 200).data;
+  assert.equal(accepted.request_status,'converted');
+  const guestProject = await db.get('SELECT * FROM projects WHERE code=?',[accepted.project_code]);
+  assert.equal(guestProject.name,'مشروع الزائر');
+  assert.equal(guestProject.location,'عدن - المنصورة');
+  assert.equal(guestProject.description,'تشطيبات الدور الأول');
+  assert.equal(guestProject.start_date,'2095-01-03');
+  assert.equal(guestProject.contract_value,42);
+  assert.match(guestProject.notes,/التنسيق قبل الزيارة/);
+  const guestClient = await db.get('SELECT * FROM clients WHERE id=?',[guestProject.client_id]);
+  assert.equal(guestClient.name,'Guest test');
+  assert.equal(guestClient.phone,'777000000');
+  assert.equal(guestClient.email,'guest-project@example.com');
+  assert.equal(guestClient.address,'عدن - المنصورة');
+  assert.ok(guestClient.party_no);
+  const listedProject = (await api('/api/projects',internal)).data.data.find(row => row.id === guestProject.id);
+  assert.equal(listedProject.client_name,'Guest test');
+  assert.equal(listedProject.location,'عدن - المنصورة');
+  const listedClient = (await api('/api/clients',internal)).data.data.find(row => row.id === guestClient.id);
+  assert.equal(listedClient.phone,'777000000');
+  assert.equal((await api('/api/clients/'+guestClient.id,internal)).data.data.email,'guest-project@example.com');
+  assert.equal((await db.get('SELECT COUNT(*) AS n FROM projects WHERE code=?',[accepted.project_code])).n,1);
+  assert.equal((await api('/api/admin/client-users/service-request-supervisor',internal,'PUT',{supervisor_id:supervisorId})).status,200);
+  const custom=await api(portal+'/services/requests',clientToken(owner),'POST',{client_name:'Test',phone:'777000000',request_items:[{custom_description:'تثبيت حساس خاص',quantity:3}]});
+  assert.equal(custom.status,200,JSON.stringify(custom.data));
+  const customId=custom.data.data.request_id,customPath='/api/admin/client-users/service-requests/'+customId;
+  assert.ok((await api('/api/admin/client-users/service-requests/alerts',supervisorToken)).data.alerts.some(r=>r.id===customId));
+  assert.equal((await api(customPath,supervisorToken,'PUT',{status:'pricing',admin_notes:'تمت مطابقة الطلب'})).status,200);
+  const customItem=await db.get('SELECT id,quantity FROM service_request_items WHERE request_id=?',[customId]);assert.equal(customItem.quantity,3);
+  assert.equal((await api(customPath+'/pricing-preview',supervisorToken,'POST',{lines:[{item_id:customItem.id,catalog_id:guestRate.data.id}]})).status,409);
+  assert.equal((await api(customPath+'/custom-rate',supervisorToken,'POST',{action:'propose',item_id:customItem.id,note:'نسقنا هاتفيًا مع الإدارة'})).data.status,'awaiting_catalog');
+  const proposed={action:'approve',item_id:customItem.id,service_id:service,title:'تثبيت حساس خاص',unit:'وحدة',unit_price:70,ceiling:80};
+  assert.equal((await api(customPath+'/custom-rate',supervisorToken,'POST',proposed)).status,403);
+  const approved=await api(customPath+'/custom-rate',internal,'POST',proposed);
+  assert.equal(approved.status,200,JSON.stringify(approved.data));
+  const customLines=[{item_id:customItem.id,catalog_id:approved.data.catalog_id}];
+  assert.equal((await api(customPath+'/pricing-preview',supervisorToken,'POST',{lines:customLines})).data.amount,210);
+  assert.equal((await api(customPath+'/quote',supervisorToken,'POST',{details:'تثبيت حساس خاص',duration:'أسبوع',lines:customLines})).data.request_status,'pending_manager');
+  assert.equal((await api(customPath+'/manager-decision',supervisorToken,'POST',{decision:'approve'})).status,403);
+  assert.ok((await api('/api/admin/client-users/service-requests/alerts',internal)).data.alerts.some(r=>r.id===customId));
+  const customQuote=await db.get('SELECT id FROM service_request_quotes WHERE request_id=?',[customId]);
+  assert.equal((await api(customPath+'/manager-decision',internal,'POST',{decision:'approve',quote_id:customQuote.id})).status,200);
+  assert.equal((await api(portal+'/my-service-requests',clientToken(owner))).data.requests.find(r=>r.id===customId).quote.amount,210);
  }finally{if(server)await new Promise(resolve=>server.close(resolve));if(db)await db.closeDatabase();try{source.close();}catch{}assert.ok(path.resolve(temp).startsWith(scratch+path.sep));fs.rmSync(temp,{recursive:true,force:true});}
 });

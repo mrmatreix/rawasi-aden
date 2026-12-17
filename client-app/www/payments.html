@@ -12,7 +12,7 @@
 
   <div class="app-container">
     <div style="margin-bottom: 16px;">
-      <h2 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF;">سجل الدفعات والمقبوضات</h2>
+      <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main);">سجل الدفعات والمقبوضات</h2>
       <p style="font-size: 0.8rem; color: var(--text-muted);">سندات القبض المالية والمدفوعات المسجلة لصالح مشاريعه</p>
     </div>
 
@@ -94,7 +94,7 @@
             <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
               <div>
                 <span style="font-size: 0.72rem; color: var(--gold); font-weight: bold;">${p.project_name || 'مشروع هندسي'}</span>
-                <h3 style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin: 2px 0;">سند رقم: ${p.receipt_no || p.id}</h3>
+                <h3 style="font-size: 1.05rem; font-weight: 800; color: var(--text-main); margin: 2px 0;">سند رقم: ${p.receipt_no || p.id}</h3>
                 <div style="font-size: 0.72rem; color: var(--text-muted);">${ClientApp.formatDate(p.date)}</div>
               </div>
               <div style="text-align: left;">
@@ -106,12 +106,12 @@
             <div style="background: var(--bg-input); padding: 10px 14px; border-radius: 12px; border: 1px solid var(--border); margin-top: 8px; font-size: 0.78rem;">
               <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
                 <span style="color: var(--text-muted);"><i class="fa-solid ${methodIcon}"></i> طريقة الدفع:</span>
-                <span style="color: #FFFFFF; font-weight: bold;">${p.payment_method || 'نقدي'}</span>
+                <span style="color: var(--text-main); font-weight: bold;">${p.payment_method || 'نقدي'}</span>
               </div>
               ${p.bank_name ? `
                 <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
                   <span style="color: var(--text-muted);">البنك / المصرف:</span>
-                  <span style="color: #FFFFFF;">${p.bank_name}</span>
+                  <span style="color: var(--text-main);">${p.bank_name}</span>
                 </div>
               ` : ''}
               ${p.check_no ? `

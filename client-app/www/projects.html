@@ -2,38 +2,32 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-  <title>مشاريعك - بوابة عملاء رواسي عدن</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0B1329">
+  <title>مشاريعي - بوابة عملاء رواسي عدن</title>
   <link rel="stylesheet" href="css/client-theme.css">
+  <link rel="stylesheet" href="css/project-workspace.css">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
-<body>
-  <div id="appHeader"></div>
+<body class="pw-body">
+  <div id="pwHeader"></div>
 
-  <div class="app-container">
-    <div style="margin-bottom: 16px;">
-      <h2 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF;">المشاريع الهندسية</h2>
-      <p style="font-size: 0.8rem; color: var(--text-muted);">متابعة وتفاصيل كافة مشاريعك المعتمدة مع الشركة</p>
+  <main class="pw-container">
+    <div class="pw-title">
+      <h1>مشاريعي</h1>
+      <p>اختر المشروع للدخول إلى تفاصيله</p>
     </div>
 
-    <!-- Search & Filter -->
-    <div style="display: flex; gap: 8px; margin-bottom: 16px;">
-      <div style="position: relative; flex: 1;">
-        <i class="fa-solid fa-magnifying-glass" style="position: absolute; right: 12px; top: 14px; color: var(--text-muted);"></i>
-        <input type="text" id="searchInput" oninput="filterProjects()" placeholder="بحث باسم المشروع أو الكود..." class="form-input" style="padding-right: 36px;">
-      </div>
-      <select id="statusFilter" onchange="filterProjects()" class="form-select" style="width: 120px;">
-        <option value="all">الكل</option>
-        <option value="active">نشط</option>
-        <option value="completed">مكتمل</option>
-      </select>
+    <div class="pw-search" id="searchBox" hidden>
+      <i class="fa-solid fa-magnifying-glass"></i>
+      <input type="search" id="searchInput" placeholder="ابحث باسم المشروع أو رقمه..." aria-label="بحث في المشاريع">
     </div>
 
-    <!-- Projects List Container -->
-    <div id="projectsListContainer">
-      <div class="sk-list" role="status" aria-busy="true" aria-label="جاري تحميل قائمة المشاريع"><div class="sk-card"><div class="sk-row"><span class="sk-line lg w-40"></span><span class="sk-line w-30"></span></div><span class="sk-line w-80"></span><span class="sk-line w-60"></span></div><div class="sk-card"><div class="sk-row"><span class="sk-line lg w-40"></span><span class="sk-line w-30"></span></div><span class="sk-line w-80"></span><span class="sk-line w-60"></span></div><div class="sk-card"><div class="sk-row"><span class="sk-line lg w-40"></span><span class="sk-line w-30"></span></div><span class="sk-line w-80"></span><span class="sk-line w-60"></span></div></div>
+    <div id="projectsList">
+      <div class="sk-list" role="status" aria-busy="true" aria-label="جاري تحميل المشاريع"><div class="sk-card"><div class="sk-row"><span class="sk-line lg w-40"></span><span class="sk-line w-30"></span></div><span class="sk-line w-80"></span></div><div class="sk-card"><div class="sk-row"><span class="sk-line lg w-40"></span><span class="sk-line w-30"></span></div><span class="sk-line w-80"></span></div></div>
     </div>
-  </div>
+    <div class="pw-skyline" aria-hidden="true"></div>
+  </main>
 
   <div id="bottomNav"></div>
 
@@ -43,101 +37,61 @@
   <script src="js/client-auth.js"></script>
   <script src="js/client-app.js"></script>
   <script src="js/push-notifications.js"></script>
-
+  <script src="js/pw-common.js"></script>
   <script>
     let allProjects = [];
 
     document.addEventListener('DOMContentLoaded', async () => {
+      document.getElementById('pwHeader').innerHTML = PW.header();
       ClientApp.init('projects');
-      const isAuth = await ClientAuth.requireAuth();
-      if (!isAuth) return;
-
-      loadProjects();
+      if (!(await ClientAuth.requireAuth())) return;
+      document.getElementById('searchInput').addEventListener('input', render);
+      load();
     });
 
-    async function loadProjects() {
+    async function load() {
+      const box = document.getElementById('projectsList');
+      box.innerHTML = ClientApp.skeletonCards(3, 'جاري تحميل المشاريع');
       try {
         const data = await ClientAPI.get('/projects');
         if (!data.success) throw new Error(data.message);
         allProjects = data.projects || [];
-        renderProjects(allProjects);
+        // البحث مفيد فقط عند وجود مشاريع كثيرة
+        document.getElementById('searchBox').hidden = allProjects.length < 5;
+        render();
       } catch (err) {
-      { const box = document.getElementById('projectsListContainer'); if (box) box.innerHTML = ClientApp.errorState(err.message || 'فشل تحميل المشاريع'); }
-      ClientApp.showToast(err.message || 'فشل تحميل المشاريع', 'error');
+        box.innerHTML = ClientApp.errorState(err.message || 'فشل تحميل المشاريع');
       }
     }
 
-    function renderProjects(projects) {
-      const container = document.getElementById('projectsListContainer');
-      if (!projects || projects.length === 0) {
-        container.innerHTML = `
-          ${ClientApp.emptyState({ icon: 'fa-folder-open', title: 'لا توجد مشاريع مطابقة', text: 'لم يتم العثور على مشاريع مسجلة لحسابك حالياً' })}
-        `;
+    function render() {
+      const box = document.getElementById('projectsList');
+      const q = document.getElementById('searchInput').value.trim().toLowerCase();
+      const list = allProjects.filter(p => !q || (p.name || '').toLowerCase().includes(q) || (p.code || '').toLowerCase().includes(q));
+      if (!list.length) {
+        box.innerHTML = ClientApp.emptyState({
+          icon: 'fa-folder-open',
+          title: allProjects.length ? 'لا توجد مشاريع مطابقة للبحث' : 'لا توجد مشاريع مرتبطة بحسابك بعد',
+          text: allProjects.length ? '' : 'عند تسجيل مشروعك لدى الشركة سيظهر هنا مباشرة.'
+        });
         return;
       }
-
-      container.innerHTML = projects.map(p => `
-        <div class="card">
-          <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-            <div>
-              <span style="font-size: 0.72rem; color: var(--gold); font-weight: bold;">${p.code || 'مشروع هندسي'}</span>
-              <h3 style="font-size: 1.05rem; font-weight: 800; color: #FFFFFF; margin: 2px 0 6px;">${p.name}</h3>
-            </div>
-            <span class="badge ${p.status === 'active' ? 'badge-active' : 'badge-approved'}">
-              ${p.status === 'active' ? 'قيد التنفيذ' : 'مكتمل'}
-            </span>
-          </div>
-
-          <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; background: var(--bg-input); padding: 12px; border-radius: 12px; border: 1px solid var(--border);">
-            <div>
-              <div style="font-size: 0.7rem; color: var(--text-muted);">قيمة العقد</div>
-              <div style="font-size: 0.95rem; font-weight: 800; color: var(--gold);">${ClientApp.formatMoney(p.contract_value)}</div>
-            </div>
-            <div>
-              <div style="font-size: 0.7rem; color: var(--text-muted);">المستخلصات المصدرة</div>
-              <div style="font-size: 0.95rem; font-weight: 800; color: #FFFFFF;">${ClientApp.isHidden(p.bills_count) ? 'غير متاح' : `${p.bills_count} مستخلص`}</div>
-            </div>
-            <div>
-              <div style="font-size: 0.7rem; color: var(--text-muted);">تاريخ البدء</div>
-              <div style="font-size: 0.8rem; color: var(--text-main);">${ClientApp.formatDate(p.start_date)}</div>
-            </div>
-            <div>
-              <div style="font-size: 0.7rem; color: var(--text-muted);">تاريخ الانتهاء المخطط</div>
-              <div style="font-size: 0.8rem; color: var(--text-main);">${ClientApp.formatDate(p.end_date)}</div>
+      box.innerHTML = list.map(p => {
+        const hidden = ClientApp.isHidden(p.progress_percentage);
+        return `
+        <a class="pw-project-card" href="project-details.html?id=${encodeURIComponent(p.id)}">
+          <div class="pw-project-card__media" aria-hidden="true"><i class="fa-solid fa-building"></i></div>
+          <div class="pw-project-card__body">
+            <div class="pw-project-card__code">${PW.esc(p.code || '')}</div>
+            <div class="pw-project-card__name">${PW.esc(p.name)}</div>
+            <div class="pw-project-card__meta">
+              ${PW.status(p.status)}
+              ${hidden ? '' : `<span class="pw-project-card__progress"><span class="pw-bar thin"><span style="width:${PW.clamp(p.progress_percentage)}%"></span></span>${PW.pct(p.progress_percentage)}</span>`}
             </div>
           </div>
-
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-            <span style="font-size: 0.75rem; color: var(--text-muted);">نسبة الإنجاز الميداني</span>
-            <span style="font-size: 0.85rem; font-weight: 800; color: ${ClientApp.isHidden(p.progress_percentage) ? 'var(--text-muted)' : 'var(--gold)'};">${ClientApp.formatProgress(p.progress_percentage)}</span>
-          </div>
-          ${ClientApp.isHidden(p.progress_percentage) ? '' : `<div class="progress-container">
-            <div class="progress-fill" style="width: ${ClientApp.progressWidth(p.progress_percentage)}%;"></div>
-          </div>`}
-
-          <div style="display: flex; gap: 8px; margin-top: 14px;">
-            <a href="project-details.html?id=${p.id}" class="btn btn-primary btn-sm" style="flex: 1;">
-              <i class="fa-solid fa-eye"></i> تفاصيل المشروع
-            </a>
-            <a href="invoices.html?project_id=${p.id}" class="btn btn-secondary btn-sm" style="flex: 1;">
-              <i class="fa-solid fa-file-invoice"></i> المستخلصات
-            </a>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    function filterProjects() {
-      const q = document.getElementById('searchInput').value.toLowerCase().trim();
-      const status = document.getElementById('statusFilter').value;
-
-      const filtered = allProjects.filter(p => {
-        const matchesQuery = (p.name && p.name.toLowerCase().includes(q)) || (p.code && p.code.toLowerCase().includes(q));
-        const matchesStatus = status === 'all' || p.status === status;
-        return matchesQuery && matchesStatus;
-      });
-
-      renderProjects(filtered);
+          <i class="fa-solid fa-chevron-left pw-project-card__chev" aria-hidden="true"></i>
+        </a>`;
+      }).join('');
     }
   </script>
 </body>

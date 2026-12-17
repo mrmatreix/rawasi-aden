@@ -1,0 +1,9 @@
+.request-workflow{display:grid;gap:.75rem;margin-block:1rem;line-height:1.6}
+.request-workflow-item,.request-workflow details{border:1px solid #60748980;border-radius:.75rem;padding:.75rem}
+.request-workflow :is(p,strong,output){display:block;margin:.25rem 0}
+.request-workflow label{display:grid;gap:.25rem;margin:.35rem 0}
+.request-workflow :is(select,input,textarea){width:100%;padding:.5rem;border:1px solid #607489;border-radius:.5rem;background:#142437;color:#fff}
+.request-workflow summary{cursor:pointer;font-weight:700}
+.request-workflow-button{padding:.5rem .75rem;margin-block:.4rem;border-radius:.5rem;background:#f1bf51;color:#142437;font-weight:700}
+.request-workflow-button:disabled{opacity:.55;cursor:wait}
+.request-workflow-rate{display:grid;gap:.35rem;margin-block:.65rem}

@@ -12,7 +12,7 @@
 
   <div class="app-container">
     <div style="margin-bottom: 16px;">
-      <h2 style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF;">الملف الشخصي والأمان</h2>
+      <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--text-main);">الملف الشخصي والأمان</h2>
       <p style="font-size: 0.8rem; color: var(--text-muted);">إدارة بيانات حسابك، التحقق بخطوتين وكلمة المرور</p>
     </div>
 
@@ -20,7 +20,7 @@
     <div class="card">
       <div class="card-title"><i class="fa-solid fa-building"></i> بيانات الشركة / العميل</div>
       <div style="font-size: 0.85rem; line-height: 1.8;">
-        <div><span style="color: var(--text-muted);">الاسم التجاري:</span> <b id="companyName" style="color: #FFFFFF;">—</b></div>
+        <div><span style="color: var(--text-muted);">الاسم التجاري:</span> <b id="companyName" style="color: var(--text-main);">—</b></div>
         <div><span style="color: var(--text-muted);">الشخص المسؤول:</span> <span id="clientRep">—</span></div>
         <div><span style="color: var(--text-muted);">الهاتف المسجل:</span> <span id="clientPhone">—</span></div>
         <div><span style="color: var(--text-muted);">العنوان:</span> <span id="clientAddress">—</span></div>
@@ -53,7 +53,7 @@
 
           <div style="display: flex; justify-content: space-between; align-items: center; background: var(--bg-input); padding: 12px; border-radius: 12px; border: 1px solid var(--border); margin-bottom: 12px;">
             <div>
-              <div style="font-size: 0.85rem; font-weight: bold; color: #FFFFFF;">تفعيل كود التحقق (OTP / 2FA)</div>
+              <div style="font-size: 0.85rem; font-weight: bold; color: var(--text-main);">تفعيل كود التحقق (OTP / 2FA)</div>
               <div style="font-size: 0.72rem; color: var(--text-muted);">طلب رمز الأمان عند كل تسجيل دخول جديد</div>
             </div>
             <input type="checkbox" id="prof2fa" style="width: 20px; height: 20px; accent-color: var(--gold);">
@@ -69,7 +69,7 @@
         </div>
 
         <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px;">
-          <h4 style="font-size: 0.9rem; font-weight: bold; color: #FFFFFF; margin-bottom: 10px;">
+          <h4 style="font-size: 0.9rem; font-weight: bold; color: var(--text-main); margin-bottom: 10px;">
             <i class="fa-solid fa-key"></i> كلمة المرور
           </h4>
 
@@ -109,7 +109,7 @@
 
   <script>
     document.addEventListener('DOMContentLoaded', async () => {
-      ClientApp.init('dashboard');
+      ClientApp.init('profile');
       const isAuth = await ClientAuth.requireAuth();
       if (!isAuth) return;
 

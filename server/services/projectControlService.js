@@ -193,33 +193,9 @@ const SmartCompletionEngine = {
   },
 
   async _computeFromApprovedInvoices(projectId) {
-    try {
-      const contract = await get('SELECT contract_value FROM project_contracts WHERE project_id = ?', [projectId]);
-      let contractValue = Number(contract?.contract_value) || 0;
-      if (!contractValue) {
-        const p = await get('SELECT contract_value FROM projects WHERE id = ?', [projectId]);
-        contractValue = Number(p?.contract_value) || 0;
-      }
-
-      const invoices = await query(
-        `SELECT COUNT(*) as count, SUM(COALESCE(net_amount, current_gross_amount, 0)) as total
-         FROM project_invoices WHERE project_id = ? AND (status IN ('معتمد','مرحل','مدفوع') OR status LIKE '%approved%' OR status LIKE '%paid%')`,
-        [projectId]
-      );
-      const totalApproved = Number(invoices[0]?.total) || 0;
-      const count = Number(invoices[0]?.count) || 0;
-      const pct = contractValue > 0 ? Math.min(Math.round((totalApproved / contractValue) * 10000) / 100, 100) : 0;
-      return {
-        percentage: pct,
-        pct: contractValue > 0 ? pct : null,
-        contract_value: contractValue,
-        approved_invoices: totalApproved,
-        approved_net_amount: totalApproved,
-        approved_count: count
-      };
-    } catch {
-      return { percentage: 0, pct: null, contract_value: 0, approved_invoices: 0, approved_net_amount: 0, approved_count: 0, error: true };
-    }
+    const row = await get('SELECT *, (SELECT COUNT(*) FROM ipc_approved_work WHERE project_id=?) AS n FROM ipc_progress WHERE id=?', [projectId,projectId]);
+    return { percentage:row?.pct || 0, pct:row?.revised>0 ? row.pct : null,
+      contract_value:row?.revised || 0, approved_invoices:row?.gross || 0, approved_count:row?.n || 0 };
   },
 
   async _computeFromDailyReports(projectId) {
@@ -717,7 +693,7 @@ const RiskClaimsEngine = {
           owner_id, treatment_type, treatment_plan, status, review_date,
           created_by, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'open',?,?,datetime('now'),datetime('now'))`,
-      [projectId, title, description, category || 'general',
+      [projectId, title, description ?? null, category || 'general',
        probability, impact, riskScore, rating.rating,
        financial_impact || 0, schedule_impact_days || 0,
        owner_id || null, treatment_type || 'mitigate', treatment_plan || null,
@@ -745,10 +721,10 @@ const RiskClaimsEngine = {
           submitted_date, responsible_party, supporting_docs, priority,
           status, created_by, created_at, updated_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,'مفتوح',?,datetime('now'),datetime('now'))`,
-      [projectId, claim_type, title, description,
+      [projectId, claim_type, title, description ?? null,
        claimed_amount || 0, claimed_days || 0,
        submitted_date || new Date().toISOString().split('T')[0],
-       responsible_party, supporting_docs || null, priority || 'medium', userId]
+       responsible_party ?? null, supporting_docs || null, priority || 'medium', userId]
     );
 
     await logAudit(null, {
@@ -767,8 +743,8 @@ const RiskClaimsEngine = {
          (project_id, title, description, location, responsible_party, severity,
           root_cause, corrective_action, due_date, status, reported_by, reported_date, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,'مفتوح',?,date('now'),datetime('now'))`,
-      [projectId, title, description, location, responsible_party,
-       severity || 'medium', root_cause, corrective_action, due_date, userId]
+      [projectId, title, description, location ?? null, responsible_party ?? null,
+       severity || 'medium', root_cause ?? null, corrective_action ?? null, due_date ?? null, userId]
     );
 
     await logAudit(null, {
@@ -787,8 +763,8 @@ const RiskClaimsEngine = {
          (project_id, subject, description, submitted_to, required_response_date,
           discipline, priority, status, submitted_by, submitted_date, created_at)
        VALUES (?,?,?,?,?,?,?,'معلق',?,date('now'),datetime('now'))`,
-      [projectId, subject, description, submitted_to, required_response_date,
-       discipline, priority || 'normal', userId]
+      [projectId, subject, description ?? null, submitted_to ?? null, required_response_date ?? null,
+       discipline ?? null, priority || 'normal', userId]
     );
 
     await logAudit(null, {

@@ -767,7 +767,49 @@
         project:  { icon: '🏗️', category: 'مشروع',      open: id => { App.navigate('projects'); if (window.Projects && typeof Projects.viewDetails === 'function') Projects.viewDetails(id); } },
         client:   { icon: '🤝', category: 'عميل',       open: id => App.openClientChainModal(id) },
         supplier: { icon: '🚚', category: 'مورد',       open: id => App.showSupplierStatement(id) },
-        request:  { icon: '📨', category: 'طلب خدمة',   open: id => App.openGuestRequestAlert(id) }
+        request:  { icon: '📨', category: 'طلب خدمة',   open: id => App.openGuestRequestAlert(id) },
+        // بقية البيانات تُفتح بحسب وصف open القادم من الخادم (openTarget)
+        contract: { icon: '📜', category: 'عقد مشروع' },
+        boq:      { icon: '📊', category: 'بند أعمال' },
+        ipc:      { icon: '📑', category: 'مستخلص مشروع' },
+        bill:     { icon: '🧾', category: 'مستخلص عميل' },
+        daily:    { icon: '☀️', category: 'تقرير يومي' },
+        weekly:   { icon: '📅', category: 'تقرير أسبوعي' },
+        letter:   { icon: '✉️', category: 'مراسلة' },
+        drawing:  { icon: '📐', category: 'مخطط' },
+        change:   { icon: '🔀', category: 'أمر تغيير' },
+        handover: { icon: '✅', category: 'محضر استلام' },
+        receipt:  { icon: '📥', category: 'سند قبض' },
+        expense:  { icon: '📤', category: 'سند صرف' },
+        journal:  { icon: '📒', category: 'قيد يومية' },
+        account:  { icon: '🗂️', category: 'حساب' },
+        employee: { icon: '👷', category: 'موظف' },
+        item:     { icon: '📦', category: 'صنف مخزني' }
+      },
+
+      // فتح نتيجة بيانات: شاشة المشروع على القسم المناسب، أو القيد، أو الشاشة الخاصة بالنوع
+      async openTarget(open) {
+        if (!open) return;
+        try {
+          if (open.kind === 'projectHub' || open.kind === 'ipc') {
+            await App.navigate('projectHub');
+            if (typeof ProjectHub !== 'undefined' && ProjectHub.openProject) {
+              const tab = open.kind === 'ipc' ? 'invoices' : open.tab;
+              await ProjectHub.openProject(open.project_id, tab);
+              if (open.kind === 'ipc' && ProjectHub.viewIpcDetails) await ProjectHub.viewIpcDetails(open.id);
+              // انزل إلى القسم المفتوح بدل ترك المستخدم أعلى بطاقة المشروع
+              else setTimeout(() => document.getElementById('hubPane_' + tab)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+            }
+          } else if (open.kind === 'journal') {
+            await App.navigate('journal');
+            if (typeof Accounting !== 'undefined' && Accounting.viewJournalDetails) await Accounting.viewJournalDetails(open.id);
+          } else if (open.kind === 'nav' && open.view) {
+            await App.navigate(open.view);
+          }
+        } catch (err) {
+          console.error('search open failed:', err);
+          App.showToast && App.showToast('تعذر فتح النتيجة', 'error');
+        }
       },
 
       async search(query) {
@@ -798,7 +840,8 @@
             if (res.ok && data.success) {
               remote = (data.results || []).filter(r => this.remoteTypes[r.type]).map(r => {
                 const type = this.remoteTypes[r.type];
-                return { title: r.title, subtitle: r.subtitle, category: type.category, icon: type.icon, action: () => type.open(r.id) };
+                return { title: r.title, subtitle: r.subtitle, category: type.category, icon: type.icon,
+                  action: () => (type.open ? type.open(r.id) : this.openTarget(r.open)) };
               });
             }
           } catch (_) { /* تبقى نتائج الشاشات المحلية */ }
@@ -818,10 +861,10 @@
 
         if (this.currentResults.length === 0) {
           this.resultsEl.innerHTML = this.loadingRemote
-            ? `<div class="cmd-no-results" role="status"><span style="font-size: 1.6rem;">⏳</span><p>جاري البحث في المشاريع والعملاء والطلبات...</p></div>`
+            ? `<div class="cmd-no-results" role="status"><span style="font-size: 1.6rem;">⏳</span><p>جاري البحث في كل بيانات النظام...</p></div>`
             : `<div class="cmd-no-results">
               <span style="font-size: 2rem;">🔍</span>
-              <p>لا توجد نتائج مطابقة. جرّب اسماً آخر أو رقم الطلب أو رقم الهاتف.</p>
+              <p>لا توجد نتائج مطابقة. جرّب كلمة أخرى أو رقم السند أو المستخلص أو الهاتف.</p>
             </div>`;
           return;
         }
@@ -839,7 +882,7 @@
               <span class="cmd-item-enter-hint">↵</span>
             </div>
           `;
-        }).join('') + (this.loadingRemote ? '<div class="cmd-item-category" role="status" style="padding: 8px 14px; opacity: .8;">⏳ جاري البحث في المشاريع والعملاء والطلبات...</div>' : '');
+        }).join('') + (this.loadingRemote ? '<div class="cmd-item-category" role="status" style="padding: 8px 14px; opacity: .8;">⏳ جاري البحث في كل بيانات النظام...</div>' : '');
 
         this.scrollToSelected();
       },

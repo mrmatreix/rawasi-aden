@@ -119,6 +119,48 @@ test('4. Security (Tenant Isolation): Reject access to non-existent or other cli
   assert.strictEqual(body.success, false);
 });
 
+test('4b. Project workspace: all sections in one response, no internal costs, owner-only letters', async () => {
+  const db = require('../server/database/db');
+  await db.run(`INSERT INTO project_wbs_activities (project_id, wbs_code, name, weight, planned_start, planned_finish, percent_complete)
+                VALUES (?, '1', 'الأعمال التمهيدية', 1, '2026-01-01', '2026-02-01', 100)`, [seededProjectId]);
+  await db.run(`INSERT INTO project_weekly_reports (project_id, report_no, week_no, date_from, date_to, planned_progress_pct, actual_progress_pct, achievements_summary)
+                VALUES (?, 'WR-TEST-1', 1, '2026-11-01', '2026-11-07', 25, 23, 'صب أعمدة الدور الأول')`, [seededProjectId]);
+  await db.run(`INSERT INTO project_correspondence (project_id, ref_no, direction, subject, date, summary_body)
+                VALUES (?, 'OUT-OWNER-1', 'صادر إلى المالك', 'طلب اعتماد مستخلص', '2026-11-20', 'نص الخطاب')`, [seededProjectId]);
+  await db.run(`INSERT INTO project_correspondence (project_id, ref_no, direction, subject, date, summary_body)
+                VALUES (?, 'OUT-CONSULT-1', 'صادر إلى الاستشاري', 'خطاب داخلي للاستشاري', '2026-11-21', 'لا يظهر للعميل')`, [seededProjectId]);
+  await db.run(`INSERT INTO project_change_orders (project_id, change_no, title, request_date, amount, status)
+                VALUES (?, 'CO-DRAFT-1', 'أمر تغيير مسودة', '2026-11-01', 5000, 'مسودة')`, [seededProjectId]);
+
+  const res = await fetch(`${baseUrl}/api/client-portal/projects/${seededProjectId}/workspace`, {
+    headers: { 'Authorization': `Bearer ${authToken}` }
+  });
+  assert.strictEqual(res.status, 200);
+  const body = await res.json();
+  assert.strictEqual(body.success, true);
+
+  for (const key of ['project', 'permissions', 'finance', 'documents', 'reports', 'correspondence', 'updates']) {
+    assert.ok(key in body, `workspace must include ${key}`);
+  }
+  assert.ok(body.phases.some(p => p.name === 'الأعمال التمهيدية' && p.actual_pct === 100 && p.planned_pct === 100));
+  assert.strictEqual(body.progress.planned_pct, 25, 'planned progress comes from the latest weekly report');
+  assert.ok(body.reports.weekly.some(r => r.report_no === 'WR-TEST-1'));
+  assert.ok(body.correspondence.letters.some(l => l.ref_no === 'OUT-OWNER-1'));
+  assert.ok(!body.correspondence.letters.some(l => l.ref_no === 'OUT-CONSULT-1'), 'consultant letters stay internal');
+  assert.ok(!body.change_orders.some(c => c.change_no === 'CO-DRAFT-1'), 'only approved change orders are shown');
+  assert.ok(typeof body.finance.contract_value === 'number');
+
+  const raw = JSON.stringify(body);
+  for (const field of ['actual_cost', 'estimated_cost', 'actual_profit', 'expected_profit', 'planned_cost', 'supplier']) {
+    assert.strictEqual(raw.includes(field), false, `${field} must never appear in the client workspace`);
+  }
+
+  const other = await fetch(`${baseUrl}/api/client-portal/projects/999999/workspace`, {
+    headers: { 'Authorization': `Bearer ${authToken}` }
+  });
+  assert.ok(other.status === 403 || other.status === 404);
+});
+
 test('5. Invoices: Fetch and approve an invoice with notes', async () => {
   const listRes = await fetch(`${baseUrl}/api/client-portal/invoices`, {
     headers: { 'Authorization': `Bearer ${authToken}` }

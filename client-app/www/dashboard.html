@@ -12,11 +12,11 @@
 
   <div class="app-container">
     <!-- Welcome Header Card -->
-    <div class="card" style="background: linear-gradient(135deg, #1C2B4A 0%, #152238 100%); border-color: rgba(212, 175, 55, 0.35);">
+    <div class="card portal-hero" style="background: linear-gradient(135deg, #1C2B4A 0%, #152238 100%); border-color: rgba(212, 175, 55, 0.35);">
       <div style="display: flex; justify-content: space-between; align-items: flex-start;">
         <div>
-          <div style="font-size: 0.75rem; color: var(--gold); font-weight: 700; text-transform: uppercase;">مرحباً بك في بوابتك الخاصة</div>
-          <h2 id="clientGreeting" style="font-size: 1.25rem; font-weight: 800; color: #FFFFFF; margin: 4px 0;"><span class="sk-text" style="width: 9em; height: 1.1em;" aria-label="جاري التحميل"></span></h2>
+          <div style="font-size: 0.75rem; color: var(--gold); font-weight: 700; text-transform: uppercase;">بوابة العميل</div>
+          <h2 id="clientGreeting" style="font-size: 1.25rem; font-weight: 800; color: var(--text-main); margin: 4px 0;"><span class="sk-text" style="width: 9em; height: 1.1em;" aria-label="جاري التحميل"></span></h2>
           <p id="clientCompany" style="font-size: 0.8rem; color: var(--text-muted);"></p>
         </div>
         <div style="background: var(--gold-glow); border: 1px solid var(--gold); width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--gold); font-size: 1.2rem;">
@@ -24,12 +24,21 @@
         </div>
       </div>
 
-      <div id="pendingInvoicesAlert" style="display: none; margin-top: 14px; padding: 10px 14px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 12px; font-size: 0.82rem; color: #F59E0B;">
+      <div id="pendingInvoicesAlert" style="display: none; margin-top: 14px; padding: 10px 14px; background: rgba(245, 158, 11, 0.15); border: 1px solid rgba(245, 158, 11, 0.4); border-radius: 12px; font-size: 0.82rem; color: var(--warning);">
         <i class="fa-solid fa-triangle-exclamation"></i> يوجد لديك <b id="pendingCount">0</b> مستخلصات بانتظار الاعتماد.
-        <a href="invoices.html" style="color: #FFFFFF; text-decoration: underline; margin-right: 6px; font-weight: bold;">معاينة الآن</a>
+        <a href="invoices.html" style="color: var(--text-main); text-decoration: underline; margin-right: 6px; font-weight: bold;">معاينة الآن</a>
       </div>
     </div>
 
+    <section class="card portal-actions" aria-label="الوصول السريع">
+      <h3>الوصول السريع</h3>
+      <div class="portal-grid">
+        <a href="projects.html"><i class="fa-regular fa-building" aria-hidden="true"></i> المشاريع والمستندات</a>
+        <a href="service-requests.html"><i class="fa-solid fa-list-check" aria-hidden="true"></i> طلباتي وعروض الأسعار</a>
+        <a href="invoices.html"><i class="fa-regular fa-file-lines" aria-hidden="true"></i> المستخلصات</a>
+        <a href="payments.html"><i class="fa-regular fa-credit-card" aria-hidden="true"></i> الدفعات</a>
+      </div>
+    </section>
     <!-- Financial Stats Grid -->
     <div class="stats-grid">
       <div class="stat-box gold">
@@ -69,28 +78,9 @@
       </div>
 
       <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted); margin-top: 8px;">
-        <span>المشاريع النشطة: <b id="activeProjectsCount" style="color: #FFFFFF;">0</b></span>
-        <span>المكتملة: <b id="completedProjectsCount" style="color: #FFFFFF;">0</b></span>
-        <span>الإجمالي: <b id="totalProjectsCount" style="color: #FFFFFF;">0</b></span>
-      </div>
-    </div>
-
-    <!-- Quick Navigation Actions -->
-    <div class="card"><a href="service-requests.html" class="btn btn-primary">طلباتي وعروض الأسعار</a> <a href="services.html" class="btn btn-secondary">طلب خدمة جديدة</a></div>
-    <div class="card" style="padding: 14px;">
-      <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center;">
-        <a href="invoices.html" style="background: var(--bg-input); padding: 12px 8px; border-radius: 12px; border: 1px solid var(--border); text-decoration: none; color: var(--text-main);">
-          <i class="fa-solid fa-file-invoice-dollar" style="color: var(--gold); font-size: 1.3rem; margin-bottom: 6px; display: block;"></i>
-          <span style="font-size: 0.75rem; font-weight: 600;">المستخلصات</span>
-        </a>
-        <a href="payments.html" style="background: var(--bg-input); padding: 12px 8px; border-radius: 12px; border: 1px solid var(--border); text-decoration: none; color: var(--text-main);">
-          <i class="fa-solid fa-money-bill-wave" style="color: var(--success); font-size: 1.3rem; margin-bottom: 6px; display: block;"></i>
-          <span style="font-size: 0.75rem; font-weight: 600;">سجل الدفعات</span>
-        </a>
-        <a href="messages.html" style="background: var(--bg-input); padding: 12px 8px; border-radius: 12px; border: 1px solid var(--border); text-decoration: none; color: var(--text-main);">
-          <i class="fa-solid fa-paper-plane" style="color: var(--info); font-size: 1.3rem; margin-bottom: 6px; display: block;"></i>
-          <span style="font-size: 0.75rem; font-weight: 600;">مراسلة الإدارة</span>
-        </a>
+        <span>المشاريع النشطة: <b id="activeProjectsCount" style="color: var(--text-main);">0</b></span>
+        <span>المكتملة: <b id="completedProjectsCount" style="color: var(--text-main);">0</b></span>
+        <span>الإجمالي: <b id="totalProjectsCount" style="color: var(--text-main);">0</b></span>
       </div>
     </div>
 
@@ -178,7 +168,7 @@
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px;">
             <div>
               <span style="font-size: 0.7rem; color: var(--gold); font-weight: bold;">${p.code || 'مشروع هندسي'}</span>
-              <h4 style="font-size: 0.95rem; font-weight: 700; color: #FFFFFF;">${p.name}</h4>
+              <h4 style="font-size: 0.95rem; font-weight: 700; color: var(--text-main);">${p.name}</h4>
             </div>
             <span class="badge ${p.status === 'active' ? 'badge-active' : 'badge-approved'}">
               ${p.status === 'active' ? 'قيد التنفيذ' : 'مكتمل'}
@@ -186,7 +176,7 @@
           </div>
 
           <div style="display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--text-muted); margin-top: 8px;">
-            <span>قيمة العقد: <b style="color: #FFFFFF;">${ClientApp.formatMoney(p.contract_value)}</b></span>
+            <span>قيمة العقد: <b style="color: var(--text-main);">${ClientApp.formatMoney(p.contract_value)}</b></span>
             <span>نسبة الإنجاز: <b style="color: ${ClientApp.isHidden(p.progress_percentage) ? 'var(--text-muted)' : 'var(--gold)'};">${ClientApp.formatProgress(p.progress_percentage)}</b></span>
           </div>
 
