@@ -11,8 +11,8 @@
       "launchShowDuration": 2000,
       "launchAutoHide": true,
       "backgroundColor": "#0F172A",
-      "androidSplashResourceName": "splash",
-      "androidScaleType": "CENTER_CROP",
+      "androidSplashResourceName": "rawasi_splash",
+      "androidScaleType": "FIT_CENTER",
       "showSpinner": false,
       "launchFadeOutDuration": 200
     },

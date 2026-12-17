@@ -1,0 +1,4 @@
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+  <background android:drawable="@color/rawasi_navy"/>
+  <foreground><inset android:drawable="@drawable/rawasi_badge" android:inset="24%"/></foreground>
+</adaptive-icon>

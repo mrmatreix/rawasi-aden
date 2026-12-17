@@ -1,0 +1,4 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:drawable="@color/rawasi_navy"/>
+  <item android:gravity="center" android:width="112dp" android:height="112dp" android:drawable="@drawable/rawasi_badge"/>
+</layer-list>
