@@ -108,10 +108,7 @@ async function projectProgress(projectId, conn = db) {
   return { items: items.map(i => decorate(i, pending)), summary: summarize(items), pending };
 }
 
-/**
- * يعيد حساب حالات البنود ونسبة المشروع بعد أي اعتماد.
- * نسبة المشروع تُحدَّث فقط إذا كان للمشروع بنود لها قيمة، ويُسجَّل التغيير في سجل الإنجاز.
- */
+// حالة البنود مستقلة عن نسبة المستخلصات المعتمدة.
 async function recalcProject(tx, projectId, actorName, note) {
   const items = await loadItems(tx, projectId);
   for (const i of items) {
@@ -119,16 +116,7 @@ async function recalcProject(tx, projectId, actorName, note) {
     if (s !== i.status) await tx.run('UPDATE project_boq SET status = ? WHERE id = ?', [s, i.id]);
   }
   const summary = summarize(items);
-  // قبل اعتماد أي كمية تبقى نسبة المشروع كما سُجلت (مشروع جارٍ أُضيف له جدول كميات لا يهبط إلى 0%)
-  if (summary.total_value <= 0 || summary.executed_value <= 0) return summary;
-  const project = await tx.get('SELECT progress_percentage FROM projects WHERE id = ?', [projectId]);
-  const oldPct = num(project?.progress_percentage);
-  const newPct = summary.progress_pct;
-  if (project && Math.round(oldPct) !== newPct) {
-    await tx.run('UPDATE projects SET progress_percentage = ? WHERE id = ?', [newPct, projectId]);
-    await tx.run(`INSERT INTO project_progress_history (project_id, previous_percentage, new_percentage, notes, recorded_by, date)
-      VALUES (?, ?, ?, ?, ?, ?)`, [projectId, oldPct, newPct, note || 'تحديث تلقائي من اعتماد كميات بنود الأعمال', actorName || 'النظام', today()]);
-  }
+  // Physical progress remains a separate indicator.
   return summary;
 }
 

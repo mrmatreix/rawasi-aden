@@ -10,6 +10,7 @@ const FinancialControlService = require('../services/financialControlService');
 const CashBoxService = require('../services/cashBoxService');
 const { checkPeriodOpen } = require('../services/periodService');
 const purchaseDocuments = require('../services/supportingDocumentService');
+const invoiceContractLimit = require('../services/invoiceContractLimit');
 const projectPurchasesSql = `
   SELECT pp.*, s.name AS supplier_full_name, s.phone AS supplier_phone,
     (SELECT json_group_array(json_object('id', d.id, 'name', d.file_name))
@@ -67,7 +68,7 @@ router.get('/:projectId/overview', async (req, res) => {
     const changeOrders = await query('SELECT * FROM project_change_orders WHERE project_id = ? ORDER BY id DESC', [projectId]);
     const purchases = await query(projectPurchasesSql, [projectId]);
     const labor = await query('SELECT * FROM project_labor_expenses WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
-    const invoices = await query('SELECT * FROM project_invoices WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
+    const invoices = await query('SELECT i.*, COALESCE((SELECT b.status FROM bills b WHERE b.project_id=i.project_id AND b.bill_no=i.invoice_no LIMIT 1),i.status) AS effective_status FROM project_invoices i WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
     const rawDailyReports = await query('SELECT * FROM project_daily_reports WHERE project_id = ? ORDER BY date DESC, id DESC', [projectId]);
     const dailyReports = rawDailyReports.map(r => {
       let photos = [];
@@ -93,8 +94,9 @@ router.get('/:projectId/overview', async (req, res) => {
     const revisedContractValue = (Number(project.contract_value) || 0) + totalApprovedChangeOrders;
     const totalPurchasesAmount = purchases.reduce((sum, p) => sum + (Number(p.total_amount) || 0), 0);
     const totalLaborAmount = labor.reduce((sum, l) => sum + (Number(l.total_amount) || 0), 0);
-    const totalInvoicesGross = invoices.reduce((sum, i) => sum + (Number(i.current_gross_amount) || Number(i.net_amount) || 0), 0);
-    const totalInvoicesNet = invoices.reduce((sum, i) => sum + (Number(i.net_amount) || 0), 0);
+    invoices.forEach(i => { i.approved_work = invoiceContractLimit.isApproved(i.effective_status) && !String(i.invoice_type).includes("دفعة مقدمة"); });
+    const totalInvoicesGross = invoices.filter(i => i.approved_work).reduce((sum, i) => sum + (Number(i.current_gross_amount) || Number(i.net_amount) || 0), 0);
+    const totalInvoicesNet = invoices.filter(i => i.approved_work).reduce((sum, i) => sum + (Number(i.net_amount) || 0), 0);
     const totalBoqValue = boq.reduce((sum, b) => sum + (Number(b.total_amount) || 0), 0);
 
     res.json({
@@ -1791,7 +1793,8 @@ router.get('/:projectId/invoices/prepare-from-boq', async (req, res) => {
     if (!project) return res.status(404).json({ success: false, message: 'المشروع غير موجود' });
 
     const contract = await get('SELECT * FROM project_contracts WHERE project_id = ?', [projectId]) || {};
-    const prevInvoices = await query("SELECT * FROM project_invoices WHERE project_id = ? AND status != 'ملغي' ORDER BY id ASC", [projectId]);
+    const previousRecords = await query('SELECT * FROM project_invoices WHERE project_id = ? ORDER BY id ASC', [projectId]);
+    const prevInvoices = previousRecords.filter(invoice => invoiceContractLimit.isApproved(invoice.status));
     const boqItems = await query('SELECT * FROM project_boq WHERE project_id = ? ORDER BY id ASC', [projectId]);
 
     // حساب إجمالي المستخلصات السابقة
@@ -1814,7 +1817,7 @@ router.get('/:projectId/invoices/prepare-from-boq', async (req, res) => {
       }
     });
 
-    const nextNo = `IPC-${String(prevInvoices.length + 1).padStart(2, '0')}`;
+    const nextNo = `IPC-${String(previousRecords.length + 1).padStart(2, '0')}`;
     const advancePct = Number(contract.advance_payment_pct) || 10;
     const retentionPct = Number(contract.retention_pct) || 10;
 
@@ -2415,12 +2418,6 @@ router.post('/:projectId/weekly-reports', async (req, res) => {
       critical_issues ?? null, prepared_by ?? null, approved_by ?? null, notes ?? null, delayed_works ?? null
     ]);
 
-    // تحديث نسبة إنجاز المشروع إذا تم إدخالها
-    // المشاريع التي لها جدول كميات بقيم: نسبتها الفعلية محسوبة من اعتماد كميات البنود ولا تُكتب من التقرير
-    if (actual_progress_pct > 0 && !(await BoqProgress.isBoqDriven(projectId))) {
-      await run('UPDATE projects SET progress_percentage = ? WHERE id = ?', [Number(actual_progress_pct), projectId]);
-    }
-
     const created = await get('SELECT * FROM project_weekly_reports WHERE id = ?', [result.lastInsertRowid]);
     res.json({ success: true, message: 'تم حفظ واعتماد التقرير الأسبوعي بنجاح', data: created });
   } catch (err) {
@@ -2609,7 +2606,7 @@ router.post('/:projectId/settlement', async (req, res) => {
 
     // إذا كانت المخالصة معتمدة ومغلقة، نقوم بتحديث حالة المشروع إلى completed
     if (status === 'مغلق ومصفى' || status === 'معتمد وموقع') {
-      await run("UPDATE projects SET status = 'completed', progress_percentage = 100 WHERE id = ?", [projectId]);
+      await run("UPDATE projects SET status = 'completed' WHERE id = ?", [projectId]);
     }
 
     const saved = await get('SELECT * FROM project_final_settlements WHERE project_id = ?', [projectId]);

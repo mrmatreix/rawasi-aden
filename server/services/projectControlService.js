@@ -193,33 +193,9 @@ const SmartCompletionEngine = {
   },
 
   async _computeFromApprovedInvoices(projectId) {
-    try {
-      const contract = await get('SELECT contract_value FROM project_contracts WHERE project_id = ?', [projectId]);
-      let contractValue = Number(contract?.contract_value) || 0;
-      if (!contractValue) {
-        const p = await get('SELECT contract_value FROM projects WHERE id = ?', [projectId]);
-        contractValue = Number(p?.contract_value) || 0;
-      }
-
-      const invoices = await query(
-        `SELECT COUNT(*) as count, SUM(COALESCE(net_amount, current_gross_amount, 0)) as total
-         FROM project_invoices WHERE project_id = ? AND (status IN ('معتمد','مرحل','مدفوع') OR status LIKE '%approved%' OR status LIKE '%paid%')`,
-        [projectId]
-      );
-      const totalApproved = Number(invoices[0]?.total) || 0;
-      const count = Number(invoices[0]?.count) || 0;
-      const pct = contractValue > 0 ? Math.min(Math.round((totalApproved / contractValue) * 10000) / 100, 100) : 0;
-      return {
-        percentage: pct,
-        pct: contractValue > 0 ? pct : null,
-        contract_value: contractValue,
-        approved_invoices: totalApproved,
-        approved_net_amount: totalApproved,
-        approved_count: count
-      };
-    } catch {
-      return { percentage: 0, pct: null, contract_value: 0, approved_invoices: 0, approved_net_amount: 0, approved_count: 0, error: true };
-    }
+    const row = await get('SELECT *, (SELECT COUNT(*) FROM ipc_approved_work WHERE project_id=?) AS n FROM ipc_progress WHERE id=?', [projectId,projectId]);
+    return { percentage:row?.pct || 0, pct:row?.revised>0 ? row.pct : null,
+      contract_value:row?.revised || 0, approved_invoices:row?.gross || 0, approved_count:row?.n || 0 };
   },
 
   async _computeFromDailyReports(projectId) {

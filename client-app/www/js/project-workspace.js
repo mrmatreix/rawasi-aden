@@ -104,11 +104,11 @@
 
       <section class="pw-kpis" aria-label="مؤشرات المشروع">
         <div class="pw-kpi is-gold">
-          <i class="fa-solid fa-bullseye"></i><span class="label">نسبة الإنجاز</span>
-          <span class="value">${progressHidden ? 'غير متاح' : PW.pct(p.progress_percentage)}</span>
+          <i class="fa-solid fa-bullseye"></i><span class="label">الإنجاز حسب المستخلصات المعتمدة</span>
+          <span class="value">${progressHidden ? 'غير متاح' : PW.num(p.progress_percentage, 2) + '%'}</span>
           ${progressHidden ? '' : `<div class="pw-bar"><span style="width:${PW.clamp(p.progress_percentage)}%"></span></div>`}
         </div>
-        <div class="pw-kpi"><i class="fa-solid fa-layer-group"></i><span class="label">قيمة العقد</span><span class="value">${PW.money(p.contract_value, contract.currency || 'ر.ي')}</span></div>
+        <div class="pw-kpi"><i class="fa-solid fa-layer-group"></i><span class="label">قيمة العقد</span><span class="value">${PW.money(p.contract_value, contract.currency || p.currency || 'ر.ي')}</span></div>
         <div class="pw-kpi"><i class="fa-regular fa-calendar"></i><span class="label">تاريخ البداية</span><span class="value">${PW.date(p.start_date || contract.start_date)}</span></div>
         <div class="pw-kpi"><i class="fa-regular fa-calendar-check"></i><span class="label">تاريخ الانتهاء</span><span class="value">${PW.date(p.end_date || contract.end_date)}</span></div>
       </section>
@@ -148,7 +148,7 @@
     return chips + `
       <div class="pw-card">
         <h3><i class="fa-solid fa-list-check"></i> إنجاز بنود الأعمال <span class="count">(${wi.summary.items_count} بنداً)</span></h3>
-        <div class="pw-ratio"><span>إنجاز المشروع محسوباً من البنود</span><span class="pw-bar"><span style="width:${PW.clamp(wi.summary.progress_pct)}%"></span></span><b>${PW.pct(wi.summary.progress_pct)}</b></div>
+        <div class="pw-ratio"><span>تنفيذ البنود حسب الكميات</span><span class="pw-bar"><span style="width:${PW.clamp(wi.summary.progress_pct)}%"></span></span><b>${PW.pct(wi.summary.progress_pct)}</b></div>
         <p class="pw-muted" style="margin-top:8px">كل بند يؤثر بحسب قيمته في العقد. تظهر هنا الكميات التي اعتمدها مدير المشروع فقط.</p>
       </div>
       ${chipBar('wiStatus', filters)}
@@ -449,14 +449,11 @@
         panel.replaceChildren();
         button.focus();
       });
-      if (window.Capacitor?.isNativePlatform?.() && navigator.canShare?.({ files: [file] })) {
-        const link = panel.querySelector('a');
-        link.addEventListener('click', event => {
+      if (window.Capacitor?.isNativePlatform?.()) {
+        panel.querySelector('a').onclick = event => {
           event.preventDefault();
-          navigator.share({ files: [file] }).catch(err => {
-            if (err.name !== 'AbortError') ClientApp.showToast('تعذر مشاركة المستخلص', 'error');
-          });
-        });
+          saveDocument(file,file.name).catch(err => ClientApp.showToast(err.message,'error'));
+        };
       }
       panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
     } catch (err) {
@@ -491,11 +488,8 @@
       });
       if (!res.ok) throw new Error('تعذر تنزيل الملف');
       const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = btn.dataset.name || (btn.dataset.drawing ? 'مخطط.pdf' : 'مستخلص'); document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-      ClientApp.showToast('تم تنزيل الملف', 'success');
+      await saveDocument(blob,btn.dataset.name || (btn.dataset.drawing ? 'مخطط.pdf' : 'مستخلص'),
+        Boolean(btn.dataset.drawing) || /\.pdf$/i.test(btn.dataset.name || '') || blob.type === 'application/pdf');
     } catch (err) {
       ClientApp.showToast(err.message || 'تعذر تنزيل الملف', 'error');
     } finally {
@@ -589,6 +583,7 @@
     const d = WS.documents || {};
     const back = `<button type="button" class="pw-chip" data-folder-back style="margin-bottom:12px"><i class="fa-solid fa-arrow-right"></i> كل المستندات</button>`;
     if (key === 'boq') return back + `<div class="pw-card"><h3><i class="fa-solid fa-table-list"></i> جدول الكميات <span class="count">(${d.boq.length} بنداً)</span></h3>
+      <button type="button" class="pw-btn primary" data-boq-download>تنزيل جدول الكميات PDF</button>
       ${d.boq.map(i => `<button type="button" class="pw-row" data-open="boq" data-id="${i.id}">
         <span class="pw-row__body"><span class="pw-row__title">${PW.esc(i.item_no)} - ${PW.esc(i.description)}</span>
         <span class="pw-row__sub">${PW.esc(i.unit)} · الكمية ${PW.num(i.contract_qty, 2)} · المنفذ ${PW.num(i.executed_qty, 2)}</span></span>
@@ -632,8 +627,60 @@
     if (!c) return;
     PW.openSheet(PW.sheetHead(c.title || 'عقد المشروع', c.contract_no ? `عقد رقم ${c.contract_no}` : 'العقد', 'fa-file-signature')
       + PW.fields(contractFields(c)) + `<div class="pw-actions">
-        <button type="button" class="pw-btn primary" data-contract-pdf><i class="fa-solid fa-file-pdf"></i> فتح العقد PDF</button>
+        <button type="button" class="pw-btn primary" data-contract-pdf><i class="fa-solid fa-file-pdf"></i> فتح العقد PDF</button><button type="button" class="pw-btn primary" data-contract-download>تنزيل العقد PDF</button>
       </div>`);
+  }
+
+  async function saveDocument(blob, name, pdf = true) {
+    if (!blob.size || (pdf && !(await blob.slice(0, 1024).text()).includes('%PDF-'))) {
+      throw new Error('الملف فارغ أو غير صالح للتنزيل');
+    }
+    name = name.replace(/[\\/:*?"<>|]/g, '-');
+    if (pdf && !/\.pdf$/i.test(name)) name += '.pdf';
+    const cap = window.Capacitor;
+    if (cap?.isNativePlatform?.()) {
+      if (cap.isPluginAvailable?.('ProjectFiles')) {
+        const data = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result.split(',')[1]);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+        await cap.nativePromise('ProjectFiles', 'save', { data, name, type: pdf ? 'application/pdf' : blob.type });
+        ClientApp.showToast('تم حفظ الملف', 'success');
+        return;
+      }
+      const files = [new File([blob], name, { type: blob.type })];
+      if (navigator.canShare?.({ files })) return navigator.share({ files });
+      throw new Error('حدّث التطبيق أو استخدم المتصفح لتنزيل الملف');
+    }
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = name;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+  }
+
+  async function downloadBoq(button) {
+    button.disabled = true;
+    try {
+      const list = WS.documents.boq;
+      const columns = [['البند',8],['بيان الأعمال',40],['الوحدة',8],['الكمية',10],['سعر الوحدة',13],['الإجمالي',15]]
+        .map(([label,width],i) => ({label,width,description:i===1}));
+      const rows = list.map(i => [String(i.item_no),i.description || '—',i.unit || '—',
+        ...[i.contract_qty,i.unit_rate,i.total_amount].map(n => PW.num(n,2))]);
+      const fileName = 'جدول الكميات-' + WS.project.code + '.pdf';
+      const file = ContractPdf.create({ office:WS.office || {}, title:'جدول الكميات', reference:WS.project.code,
+        fields:[{label:'المشروع',value:WS.project.name},{label:'إجمالي البنود',value:PW.money(
+          list.reduce((sum,i)=>sum+Number(i.total_amount || 0),0),WS.contract?.currency || WS.project.currency || '')}],
+        table:{heading:'بنود الأعمال',columns,rows},fileName });
+      await saveDocument(file,fileName);
+    } catch(err) {
+      if (err.name !== 'AbortError') ClientApp.showToast(err.message,'error');
+    } finally { button.disabled = false; }
   }
 
   async function openContractPdf(button) {
@@ -644,20 +691,17 @@
         office: { company_name: c.second_party, ...WS.office }, title: c.title || 'عقد المشروع',
         reference: [WS.project.code, c.contract_no].filter(Boolean).join(' / '), fields: contractFields(c)
       });
-      if (window.Capacitor?.isNativePlatform?.() && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file] });
-        return;
+      if (button.hasAttribute('data-contract-download') || window.Capacitor?.isNativePlatform?.()) {
+        await saveDocument(file,'عقد-' + (c.contract_no || WS.project.code) + '.pdf');
+      } else {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
       }
-      const url = URL.createObjectURL(file);
-      const link = document.createElement('a');
-      link.href = url;
-      link.target = '_blank';
-      link.rel = 'noopener';
-      if (window.Capacitor?.isNativePlatform?.()) link.download = file.name;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 120000);
     } catch (err) {
       if (err.name !== 'AbortError') ClientApp.showToast('تعذر فتح ملف العقد', 'error');
     } finally {
@@ -913,10 +957,11 @@
 
   // تفويض الأحداث: كل الأزرار تعمل بعد إعادة الرسم دون ربط جديد
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo],[data-accept-handover],[data-contract-pdf],[data-invoice-pdf]');
+    const t = e.target.closest('[data-chip],[data-open],[data-folder],[data-folder-back],[data-phase],[data-decide],[data-compose],[data-send],[data-file],[data-photo],[data-accept-handover],[data-boq-download],[data-contract-download],[data-contract-pdf],[data-invoice-pdf]');
     if (!t) return;
     if (t.dataset.invoicePdf) { previewInvoicePdf(t.dataset.invoicePdf, t); return; }
-    if (t.hasAttribute('data-contract-pdf')) { openContractPdf(t); return; }
+    if (t.hasAttribute('data-boq-download')) return downloadBoq(t);
+    if (t.hasAttribute('data-contract-download') || t.hasAttribute('data-contract-pdf')) { openContractPdf(t); return; }
     if (t.dataset.acceptHandover) { acceptWorkItem(t.dataset.acceptHandover, t); return; }
     if (t.dataset.file) { downloadInvoiceFile(t); return; }
     if (t.dataset.photo) { openPhoto(t); return; }

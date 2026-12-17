@@ -1389,7 +1389,7 @@ router.get('/projects/:id/workspace', async (req, res) => {
 
     const project = await db.get(`
       SELECT p.id, p.code, p.name, p.status, p.location, p.start_date, p.end_date,
-             p.contract_value, p.progress_percentage
+             p.contract_value, p.currency, p.progress_percentage
       FROM projects p
       WHERE p.id = ? AND p.client_id = ?
     `, [projectId, clientId]);
@@ -1523,12 +1523,16 @@ router.get('/projects/:id/workspace', async (req, res) => {
     `, [projectId], 'change-orders');
 
     const contractValue = Number(project.contract_value) || Number(contract?.contract_value) || 0;
-    const changeTotal = (changeOrders || []).reduce((s, c) => s + (Number(c.amount) || 0), 0);
+    const changeTotal = (changeOrders || []).reduce((sum, order) => {
+      if (order.type === 'تمديد زمني فقط') return sum;
+      const value = Number(order.amount) || 0;
+      return sum + (['إلغاء أو تخفيض بند','حذف واستبعاد'].includes(order.type) ? -Math.abs(value) : value);
+    }, 0);
     const finance = {
       contract_value: round2(contractValue),
       change_orders_total: changeOrders ? round2(changeTotal) : null,
       revised_contract_value: changeOrders ? round2(contractValue + changeTotal) : null,
-      invoiced: invoices ? round2(invoices.reduce((s, b) => s + (Number(b.net_amount) || 0), 0)) : null,
+      invoiced: invoices ? round2(invoices.filter(b => require('../services/invoiceContractLimit').isApproved(b.status)).reduce((s, b) => s + (Number(b.net_amount) || 0), 0)) : null,
       paid: payments ? round2(payments.reduce((s, p) => s + (Number(p.amount) || 0), 0)) : null
     };
     finance.due = finance.invoiced !== null && finance.paid !== null ? round2(Math.max(0, finance.invoiced - finance.paid)) : null;
@@ -1614,7 +1618,7 @@ router.get('/projects/:id/workspace', async (req, res) => {
     }
     updates.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
 
-    const office = (contract || invoices?.length) ? Object.fromEntries((await db.query(`
+    const office = (contract || invoices?.length || boq?.length) ? Object.fromEntries((await db.query(`
       SELECT key, value FROM settings WHERE key IN ('company_name', 'address', 'phone1', 'phone2', 'email')
     `)).map(row => [row.key, row.value])) : null;
     const countBy = (rows, key) => (rows || []).reduce((acc, r) => { const k = r[key] || 'أخرى'; acc[k] = (acc[k] || 0) + 1; return acc; }, {});

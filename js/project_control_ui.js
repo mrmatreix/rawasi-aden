@@ -271,7 +271,7 @@ const ProjectControlUI = {
                 <div style="width: ${Math.min(100, s.invoices.percentage)}%; height: 100%; background: linear-gradient(90deg, #059669, #10b981);"></div>
               </div>
               <div style="font-size: 0.78rem; color: var(--text-muted); display: flex; justify-content: space-between;">
-                <span>صافي المستخلصات: ${App.formatNumber(s.invoices.approved_net_amount || 0)}</span>
+                <span>إجمالي الأعمال المعتمدة: ${App.formatNumber(s.invoices.approved_invoices || 0)}</span>
                 <span>قيمة العقد: ${App.formatNumber(s.invoices.contract_value || 0)}</span>
               </div>
             </div>

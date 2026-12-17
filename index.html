@@ -5292,7 +5292,7 @@
           </div>
           <div class="form-group">
             <label>نسبة الإنجاز %</label>
-            <input type="number" id="projProgress" class="form-control" value="0" min="0" max="100">
+            <input type="number" id="projProgress" readonly title="محسوب تلقائياً من المستخلصات المعتمدة" class="form-control" value="0" min="0" max="100">
           </div>
         </div>
         <div class="form-group">
@@ -8747,6 +8747,7 @@
           <div class="form-group">
             <label style="color: var(--text-gold); font-weight: 700;">قيمة الأعمال الجارية الحالية (Gross Work)</label>
             <input type="number" id="ipcModalGross" class="form-control" required style="font-weight: 800; font-size: 1.05rem; color: var(--text-gold);" oninput="ProjectHub.calcIpcNet()">
+            <p id="ipcContractLimit" aria-live="polite" hidden></p>
           </div>
         </div>
 

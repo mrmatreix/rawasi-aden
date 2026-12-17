@@ -74,17 +74,6 @@ async function create(input, user) {
       Money.fromFils(m.gross), Money.fromFils(m.deduction), Money.fromFils(m.net), date, notes || '',
       Money.fromFils(m.gross), Money.fromFils(m.advance), Money.fromFils(m.retention), Money.fromFils(m.net), creatorId, who.name]);
     const id = Number(res.lastInsertRowid || res.insertId);
-    // نسبة المشروع المحسوبة من بنود الأعمال لا يستبدلها رقم يُكتب مع المستخلص
-    if (progress_percentage !== undefined && progress_percentage !== null && !(await require('../boqProgressService').isBoqDriven(project_id, tx))) {
-      const newProg = Math.min(100, Math.max(0, parseFloat(progress_percentage) || 0));
-      const old = await tx.get('SELECT progress_percentage FROM projects WHERE id = ?', [project_id]);
-      const oldProg = old ? Number(old.progress_percentage) || 0 : 0;
-      if (newProg !== oldProg && newProg > 0) {
-        await tx.run('UPDATE projects SET progress_percentage = ? WHERE id = ?', [newProg, project_id]);
-        await tx.run('INSERT INTO project_progress_history (project_id, previous_percentage, new_percentage, notes, recorded_by, date) VALUES (?, ?, ?, ?, ?, ?)',
-          [project_id, oldProg, newProg, `تحديث نسبة الإنجاز تلقائياً مع إصدار ${bill_type} رقم ${bill_no}`, who.name, date]);
-      }
-    }
     return { id, bill_no, status: 'draft', gross_amount: Money.fromFils(m.gross), net_amount: Money.fromFils(m.net), client_id: resolution.client_id };
   });
 }

@@ -309,7 +309,7 @@ const Projects = {
             <td style="color: var(--accent-green); font-weight: 700;">${App.formatNumber(p.actual_profit)} <small style="font-size:0.75rem">${curr}</small></td>
             <td>
               <div style="display: flex; gap: 4px; flex-wrap: wrap;">
-                <button class="btn btn-secondary btn-xs" onclick="Projects.openProgressModal(${p.id})" title="تحديث نسبة الإنجاز والتحكم المالي" style="color: var(--color-info, #38bdf8); border-color: #38bdf8;">
+                <button class="btn btn-secondary btn-xs" onclick="Projects.openProgressModal(${p.id})" title="الإنجاز حسب المستخلصات المعتمدة" style="color: var(--color-info, #38bdf8); border-color: #38bdf8;">
                   📈 إنجاز
                 </button>
                 <button class="btn btn-secondary btn-xs" onclick="Projects.openVariationModal(${p.id})" title="تسجيل أمر تغييري للعقد (V.O)" style="color: var(--text-gold); border-color: var(--gold-light);">
@@ -370,7 +370,7 @@ const Projects = {
             <td style="color: var(--accent-green); font-weight: 700;">${App.formatNumber(p.actual_profit)} <small style="font-size:0.75rem">${curr}</small></td>
             <td>
               <div style="display: flex; gap: 4px; flex-wrap: wrap;">
-                <button class="btn btn-secondary btn-xs" onclick="Projects.openProgressModal(${p.id})" title="تحديث نسبة الإنجاز والتحكم المالي" style="color: var(--color-info, #38bdf8); border-color: #38bdf8;">
+                <button class="btn btn-secondary btn-xs" onclick="Projects.openProgressModal(${p.id})" title="الإنجاز حسب المستخلصات المعتمدة" style="color: var(--color-info, #38bdf8); border-color: #38bdf8;">
                   📈 إنجاز
                 </button>
                 <button class="btn btn-secondary btn-xs" onclick="Projects.openVariationModal(${p.id})" title="تسجيل أمر تغييري للعقد (V.O)" style="color: var(--text-gold); border-color: var(--gold-light);">
@@ -963,7 +963,7 @@ const Projects = {
   },
 
   // ============================================================================
-  // نافذة تحديث نسبة الإنجاز والتحكم المالي الذكي (EV & Progress Modal)
+  // نافذة الإنجاز حسب المستخلصات المعتمدة الذكي (EV & Progress Modal)
   // ============================================================================
   currentProgressProjectMetrics: null,
 
@@ -984,6 +984,10 @@ const Projects = {
 
     if (notes) notes.value = '';
 
+    if (slider) slider.disabled = true;
+    if (input) input.readOnly = true;
+    document.querySelector('#projectProgressForm [type="submit"]')?.remove();
+    notes?.closest('.form-group')?.setAttribute('hidden','');
     App.openModal('projectProgressModal');
 
     try {
@@ -995,7 +999,7 @@ const Projects = {
         const f = json.data.financials || {};
         const curr = p.currency || 'ر.ي';
 
-        if (titleEl) titleEl.innerText = `تحديث نسبة إنجاز: ${p.name}`;
+        if (titleEl) titleEl.innerText = `الإنجاز حسب المستخلصات المعتمدة · ${p.name}`;
         if (contractEl) contractEl.innerText = `${App.formatNumber(f.contract_value)} ${curr}`;
         if (earnedEl) earnedEl.innerText = `${App.formatNumber(f.earned_value)} ${curr}`;
         if (actualEl) actualEl.innerText = `${App.formatNumber(f.actual_cost)} ${curr}`;

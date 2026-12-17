@@ -189,7 +189,7 @@ router.post('/', requirePermission('projects:create'), async (req, res) => {
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `, [
       code, trimmedName, client_id ? Number(client_id) : null, Number(contract_value) || 0, Number(estimated_cost) || 0,
-      0, selectedCurrency, Number(progress_percentage) || 0, Number(expected_profit) || 0, Number(actual_profit) || 0,
+      0, selectedCurrency, 0, Number(expected_profit) || 0, Number(actual_profit) || 0,
       status || 'active', start_date || null, end_date || null, notes ? notes.trim() : ''
     ]);
 
@@ -277,7 +277,7 @@ router.put('/:id', requirePermission('projects:edit', { projectParam: 'id' }), a
       WHERE id = ?
     `, [
       name ?? null, client_id ?? null, contract_value ?? null, estimated_cost ?? null,
-      currency ?? null, progress_percentage ?? null, expected_profit ?? null, actual_profit ?? null, status ?? null,
+      currency ?? null, null, expected_profit ?? null, actual_profit ?? null, status ?? null,
       start_date ?? null, end_date ?? null, notes ?? null, req.params.id
     ]);
 
@@ -307,59 +307,7 @@ router.delete('/:id', requirePermission('projects:cancel', { projectParam: 'id' 
 
 // تحديث نسبة إنجاز المشروع مع توثيق السجل وحساب القيمة المكتسبة (Earned Value)
 router.post('/:id/progress', requirePermission('projects:edit', { projectParam: 'id' }), async (req, res) => {
-  try {
-    const { progress_percentage, notes = '', date = new Date().toISOString().split('T')[0] } = req.body;
-    const projectId = req.params.id;
-
-    if (progress_percentage === undefined || progress_percentage === null) {
-      return res.status(400).json({ success: false, message: 'نسبة الإنجاز مطلوبة' });
-    }
-
-    const newProg = Math.min(100, Math.max(0, parseFloat(progress_percentage) || 0));
-    const project = await get('SELECT * FROM projects WHERE id = ?', [projectId]);
-    if (!project) {
-      return res.status(404).json({ success: false, message: 'المشروع غير موجود' });
-    }
-
-    const oldProg = Number(project.progress_percentage) || 0;
-    const recordedBy = req.user?.username || req.user?.full_name || 'مهندس المشروع';
-
-    // تحديث النسبة في جدول المشاريع وحالة الإنجاز
-    const newStatus = newProg >= 100 ? 'completed' : (project.status === 'under_study' ? 'active' : project.status);
-    await run(`
-      UPDATE projects 
-      SET progress_percentage = ?, status = ?
-      WHERE id = ?
-    `, [newProg, newStatus, projectId]);
-
-    // توثيق الحركة في سجل التتبع
-    await run(`
-      INSERT INTO project_progress_history (project_id, previous_percentage, new_percentage, notes, recorded_by, date)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `, [projectId, oldProg, newProg, notes || `تحديث نسبة الإنجاز من ${oldProg}% إلى ${newProg}%`, recordedBy, date]);
-
-    // حساب مقاييس القيمة المكتسبة والسلامة المالية
-    const contractValue = Number(project.contract_value) || 0;
-    const earnedValue = Math.round((contractValue * (newProg / 100)) * 100) / 100;
-    const actualCost = Number(project.actual_cost) || 0;
-    const costVariance = earnedValue - actualCost;
-
-    res.json({
-      success: true,
-      message: `تم تحديث نسبة إنجاز المشروع إلى ${newProg}% بنجاح`,
-      data: {
-        projectId,
-        previous_percentage: oldProg,
-        new_percentage: newProg,
-        earned_value: earnedValue,
-        actual_cost: actualCost,
-        cost_variance: costVariance,
-        status: newStatus
-      }
-    });
-  } catch (err) {
-    res.status(500).json({ success: false, message: 'خطأ أثناء تحديث نسبة الإنجاز: ' + err.message });
-  }
+  res.status(409).json({success:false,message:"تُحسب نسبة الإنجاز تلقائياً من المستخلصات المعتمدة"});
 });
 
 // إضافة أمر تغييري (Variation Order) وتحديث قيمة العقد والسلسلة المالية

@@ -2310,6 +2310,7 @@ async function initializeDatabase() {
       const ran = require('./migrations').runMigrations(sqliteDb);
       if (ran.length) console.log(`✅ [Rawasi DB] Schema migrations applied: ${ran.join(', ')}`);
       seedSystemAccountMappings(sqliteDb);
+      require('../services/ipcProgress').install(sqliteDb);
       assertCleanBoot();
       await ensureClientSessionColumn();
       databaseState = 'ready'; databaseError = null;

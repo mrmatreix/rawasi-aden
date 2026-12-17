@@ -40,27 +40,7 @@ router.get('/:projectId/completion', async (req, res) => {
  * Body: { percent_complete, justification }
  */
 router.put('/:projectId/completion/manual', async (req, res) => {
-  try {
-    const { percent_complete, justification } = req.body;
-    if (percent_complete === undefined) {
-      return res.status(400).json({ success: false, message: 'حقل percent_complete مطلوب' });
-    }
-    const validation = await ctrl.validateManualCompletion(
-      req.params.projectId,
-      Number(percent_complete),
-      justification,
-      req.user?.id
-    );
-    if (validation.accepted) {
-      await run(
-        `UPDATE projects SET progress_percentage = ? WHERE id = ?`,
-        [Number(percent_complete), req.params.projectId]
-      );
-    }
-    res.json({ success: true, validation });
-  } catch (e) {
-    res.status(400).json({ success: false, message: e.message });
-  }
+  res.status(409).json({success:false,message:"تُحسب نسبة الإنجاز تلقائياً من المستخلصات المعتمدة"});
 });
 
 /**

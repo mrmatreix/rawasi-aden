@@ -2111,7 +2111,7 @@ const ProjectHub = {
     let totalDeductions = 0;
     let totalNet = 0;
 
-    invoices.forEach(i => {
+    invoices.filter(i => i.approved_work).forEach(i => {
       const g = Number(i.current_gross_amount) || 0;
       const n = Number(i.net_amount) || 0;
       const d = (Number(i.advance_deduction) || 0) + (Number(i.retention_deduction) || 0) + (Number(i.other_deductions) || 0) + (Number(i.tax_wht_amount) || 0);
